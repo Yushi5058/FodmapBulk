@@ -14,10 +14,18 @@ data class OFFProduct(
     @Json(name = "product_name_fr") val productNameFr: String? = null,
     @Json(name = "ingredients_text") val ingredientsText: String? = null,
     @Json(name = "ingredients_text_fr") val ingredientsTextFr: String? = null,
-    @Json(name = "ingredients") val ingredients: List<OFFIngredient>? = null
+    @Json(name = "ingredients") val ingredients: List<OFFIngredient>? = null,
+    @Json(name = "nutriments") val nutriments: OFFNutriments? = null
 )
 
 data class OFFIngredient(
     @Json(name = "id") val id: String? = null,
     @Json(name = "text") val text: String? = null
+)
+
+data class OFFNutriments(
+    @Json(name = "energy-kcal_100g") val energyKcal100g: Float? = null,
+    @Json(name = "proteins_100g") val proteins100g: Float? = null,
+    @Json(name = "carbohydrates_100g") val carbohydrates100g: Float? = null,
+    @Json(name = "fat_100g") val fat100g: Float? = null
 )

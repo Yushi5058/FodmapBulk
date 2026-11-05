@@ -56,6 +56,13 @@ class ProductScannerRepository(
                 val analysis = engine.analyzePackaged(ingredientsText, name)
                 val finalResult = analysis.copy(barcode = barcode)
 
+                // Extract nutriments if present
+                val nutriments = product.nutriments
+                val cals = nutriments?.energyKcal100g ?: 0f
+                val prot = nutriments?.proteins100g ?: 0f
+                val carbs = nutriments?.carbohydrates100g ?: 0f
+                val fat = nutriments?.fat100g ?: 0f
+
                 // Cache in local products for offline access
                 localProductDao.insertOrUpdate(
                     LocalProductEntity(
@@ -65,6 +72,10 @@ class ProductScannerRepository(
                         risk = finalResult.risk,
                         flaggedTriggers = finalResult.flaggedTriggers.joinToString(", "),
                         primaryFodmapSubgroup = "Open Food Facts",
+                        caloriesPer100g = cals,
+                        proteinPer100g = prot,
+                        carbsPer100g = carbs,
+                        fatPer100g = fat,
                         notes = finalResult.clinicalNotes,
                         isCustom = false
                     )
@@ -85,6 +96,10 @@ class ProductScannerRepository(
         brand: String? = null,
         ingredients: String? = null,
         risk: FodmapRisk,
+        caloriesPer100g: Float = 0f,
+        proteinPer100g: Float = 0f,
+        carbsPer100g: Float = 0f,
+        fatPer100g: Float = 0f,
         notes: String? = null
     ): AnalysisResult {
         val analysis = engine.analyzePackaged(ingredients, name)
@@ -97,7 +112,11 @@ class ProductScannerRepository(
             ingredientsText = ingredients?.trim()?.ifBlank { null },
             risk = finalRisk,
             flaggedTriggers = analysis.flaggedTriggers.joinToString(", "),
-            primaryFodmapSubgroup = "Custom / Morocco local",
+            primaryFodmapSubgroup = "Custom / OCR Addition",
+            caloriesPer100g = caloriesPer100g,
+            proteinPer100g = proteinPer100g,
+            carbsPer100g = carbsPer100g,
+            fatPer100g = fatPer100g,
             notes = notes?.trim()?.ifBlank { null } ?: analysis.clinicalNotes,
             isCustom = true
         )
@@ -115,4 +134,4 @@ class ProductScannerRepository(
 }
 
 class ProductNotFoundException(val barcode: String) :
-    Exception("Product not found in Open Food Facts ($barcode). You can add it to your local Moroccan catalog below.")
+    Exception("Product not found in Open Food Facts ($barcode). You can add it to your local catalog using OCR below.")

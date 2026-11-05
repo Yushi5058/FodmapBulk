@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.fodmapbulk.app.data.local.LocalProductEntity
 import com.fodmapbulk.app.data.repository.ProductNotFoundException
 import com.fodmapbulk.app.data.repository.ProductScannerRepository
+import com.fodmapbulk.app.domain.engine.IngredientOcrParser
+import com.fodmapbulk.app.domain.engine.NutritionTableOcrParser
 import com.fodmapbulk.app.domain.model.AnalysisResult
 import com.fodmapbulk.app.domain.model.FodmapRisk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +23,16 @@ data class ScannerUiState(
     val result: AnalysisResult? = null,
     val error: String? = null,
     val unknownBarcode: String? = null,
-    val showAddDialog: Boolean = false
+    val showAddDialog: Boolean = false,
+    // OCR fields
+    val ocrIngredientsRaw: String = "",
+    val ocrNutritionRaw: String = "",
+    val ocrParsedCalories: Float = 0f,
+    val ocrParsedProtein: Float = 0f,
+    val ocrParsedCarbs: Float = 0f,
+    val ocrParsedFat: Float = 0f,
+    val ocrDetectedRisk: FodmapRisk = FodmapRisk.GREEN,
+    val ocrDetectedTriggers: String = ""
 )
 
 class ScannerViewModel(private val repository: ProductScannerRepository) : ViewModel() {
@@ -69,19 +80,60 @@ class ScannerViewModel(private val repository: ProductScannerRepository) : ViewM
     }
 
     fun openAddProductDialog(barcode: String? = null) {
-        _uiState.update { it.copy(showAddDialog = true, unknownBarcode = barcode ?: it.unknownBarcode ?: "") }
+        _uiState.update {
+            it.copy(
+                showAddDialog = true,
+                unknownBarcode = barcode ?: it.unknownBarcode ?: "",
+                ocrIngredientsRaw = "",
+                ocrNutritionRaw = "",
+                ocrParsedCalories = 0f,
+                ocrParsedProtein = 0f,
+                ocrParsedCarbs = 0f,
+                ocrParsedFat = 0f,
+                ocrDetectedRisk = FodmapRisk.GREEN,
+                ocrDetectedTriggers = ""
+            )
+        }
     }
 
     fun closeAddProductDialog() {
         _uiState.update { it.copy(showAddDialog = false) }
     }
 
-    fun saveCustomProduct(
+    fun onIngredientsOcrTextExtracted(text: String) {
+        val parsed = IngredientOcrParser.parse(text)
+        _uiState.update {
+            it.copy(
+                ocrIngredientsRaw = parsed.cleanedIngredientsText,
+                ocrDetectedRisk = parsed.analysisResult.risk,
+                ocrDetectedTriggers = parsed.extractedTriggersSummary
+            )
+        }
+    }
+
+    fun onNutritionOcrTextExtracted(text: String) {
+        val parsed = NutritionTableOcrParser.parse(text)
+        _uiState.update {
+            it.copy(
+                ocrNutritionRaw = text,
+                ocrParsedCalories = parsed.caloriesPer100g,
+                ocrParsedProtein = parsed.proteinPer100g,
+                ocrParsedCarbs = parsed.carbsPer100g,
+                ocrParsedFat = parsed.fatPer100g
+            )
+        }
+    }
+
+    fun saveOcrProduct(
         barcode: String,
         name: String,
         brand: String?,
         ingredients: String?,
         risk: FodmapRisk,
+        calories: Float,
+        protein: Float,
+        carbs: Float,
+        fat: Float,
         notes: String?
     ) {
         viewModelScope.launch {
@@ -91,6 +143,10 @@ class ScannerViewModel(private val repository: ProductScannerRepository) : ViewM
                 brand = brand,
                 ingredients = ingredients,
                 risk = risk,
+                caloriesPer100g = calories,
+                proteinPer100g = protein,
+                carbsPer100g = carbs,
+                fatPer100g = fat,
                 notes = notes
             )
             _uiState.update {
@@ -102,10 +158,6 @@ class ScannerViewModel(private val repository: ProductScannerRepository) : ViewM
                 )
             }
         }
-    }
-
-    fun clearResult() {
-        _uiState.update { it.copy(result = null, error = null, unknownBarcode = null, showAddDialog = false) }
     }
 
     class Factory(private val repository: ProductScannerRepository) : ViewModelProvider.Factory {
