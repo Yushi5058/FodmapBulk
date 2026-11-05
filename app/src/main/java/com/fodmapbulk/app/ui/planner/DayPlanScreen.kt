@@ -1,7 +1,6 @@
 package com.fodmapbulk.app.ui.planner
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,30 +10,42 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Kitchen
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fodmapbulk.app.FodmapBulkApp
 import com.fodmapbulk.app.data.local.DayPlanMealEntity
@@ -58,162 +70,317 @@ import com.fodmapbulk.app.ui.theme.FodmapAmber
 import com.fodmapbulk.app.ui.theme.FodmapGreen
 import com.fodmapbulk.app.ui.theme.FodmapRed
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DayPlanScreen(
     viewModel: DayPlanViewModel = viewModel(
-        factory = DayPlanViewModel.Factory(FodmapBulkApp.container.dayPlanDao)
+        factory = DayPlanViewModel.Factory(
+            FodmapBulkApp.container.dayPlanDao,
+            FodmapBulkApp.container.userSettingsDao
+        )
     )
 ) {
     val state by viewModel.uiState.collectAsState()
+    val settings by viewModel.settings.collectAsState()
     val fridgeItems by viewModel.fridgeItems.collectAsState()
     val meals by viewModel.meals.collectAsState()
 
-    Scaffold(
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    if (state.selectedTab == 0) viewModel.openAddMealDialog() else viewModel.openAddFridgeDialog()
-                }
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add")
-            }
-        }
-    ) { padding ->
-        Column(
+    // Aggregate daily consumed macros
+    val totalCalories = meals.sumOf { it.calories.toDouble() }.toFloat()
+    val totalProtein = meals.sumOf { it.protein.toDouble() }.toFloat()
+    val totalCarbs = meals.sumOf { it.carbs.toDouble() }.toFloat()
+    val totalFat = meals.sumOf { it.fat.toDouble() }.toFloat()
+    val totalStackingLoad = meals.sumOf { it.stackingLoad.toDouble() }.toFloat()
+
+    val targetCalories = settings.getEffectiveTargetCalories()
+    val targetProtein = settings.getEffectiveTargetProtein()
+    val targetCarbs = settings.getEffectiveTargetCarbs()
+    val targetFat = settings.getEffectiveTargetFat()
+    val remainingCalories = targetCalories - totalCalories.toInt()
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Top Date Navigation Bar
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            TabRow(selectedTabIndex = state.selectedTab) {
-                Tab(
-                    selected = state.selectedTab == 0,
-                    onClick = { viewModel.selectTab(0) },
-                    text = { Text("Daily Meal Plan") },
-                    icon = { Icon(Icons.Default.Restaurant, contentDescription = null) }
-                )
-                Tab(
-                    selected = state.selectedTab == 1,
-                    onClick = { viewModel.selectTab(1) },
-                    text = { Text("Fridge (${fridgeItems.size})") },
-                    icon = { Icon(Icons.Default.Kitchen, contentDescription = null) }
+            IconButton(onClick = { viewModel.changeDate(-1) }) {
+                Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Day")
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+            ) {
+                Icon(Icons.Default.Today, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = state.selectedDate,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
             }
 
-            if (state.selectedTab == 0) {
-                MealsTabContent(
-                    state = state,
-                    meals = meals,
-                    onToggleHabit = viewModel::toggleHabit,
-                    onDeleteMeal = viewModel::deleteMeal,
-                    onAutoGenerate = viewModel::generatePlanFromFridge
-                )
-            } else {
-                FridgeTabContent(
-                    items = fridgeItems,
-                    onDelete = viewModel::deleteFridgeItem,
-                    onGeneratePlan = viewModel::generatePlanFromFridge
-                )
+            IconButton(onClick = { viewModel.changeDate(1) }) {
+                Icon(Icons.Default.ChevronRight, contentDescription = "Next Day")
             }
+        }
+
+        // Secondary Tab Row
+        SecondaryTabRow(selectedTabIndex = state.selectedTab) {
+            Tab(
+                selected = state.selectedTab == 0,
+                onClick = { viewModel.selectTab(0) },
+                text = { Text("Tracker & Meals", fontSize = 12.sp) }
+            )
+            Tab(
+                selected = state.selectedTab == 1,
+                onClick = { viewModel.selectTab(1) },
+                text = { Text("Fridge (${fridgeItems.size})", fontSize = 12.sp) }
+            )
+            Tab(
+                selected = state.selectedTab == 2,
+                onClick = { viewModel.selectTab(2) },
+                text = { Text("Habits", fontSize = 12.sp) }
+            )
+        }
+
+        when (state.selectedTab) {
+            0 -> TrackerAndMealsContent(
+                totalCalories = totalCalories,
+                targetCalories = targetCalories,
+                remainingCalories = remainingCalories,
+                totalProtein = totalProtein,
+                targetProtein = targetProtein,
+                totalCarbs = totalCarbs,
+                targetCarbs = targetCarbs,
+                totalFat = totalFat,
+                targetFat = targetFat,
+                totalStackingLoad = totalStackingLoad,
+                meals = meals,
+                fridgeCount = fridgeItems.size,
+                statusMessage = state.planGenerationMessage,
+                onGenerateFromFridge = viewModel::generatePlanFromFridge,
+                onAddMealClick = viewModel::openAddMealDialog,
+                onDeleteMeal = viewModel::deleteMeal,
+                onClearToday = viewModel::clearMealsToday
+            )
+            1 -> FridgeSetupContent(
+                items = fridgeItems,
+                onAddItemClick = viewModel::openAddFridgeDialog,
+                onDeleteItem = viewModel::deleteFridgeItem
+            )
+            2 -> HabitsContent(
+                state = state,
+                onToggleHabit = viewModel::toggleHabit
+            )
         }
     }
 
     if (state.showAddMealDialog) {
         AddMealDialog(
+            fridgeItems = fridgeItems,
             onDismiss = viewModel::closeAddMealDialog,
-            onAdd = viewModel::addMeal
+            onAdd = { type, name, grams, cals, prot, carbs, fat, risk ->
+                viewModel.addMeal(type, name, grams, cals, prot, carbs, fat, risk = risk)
+            }
         )
     }
 
     if (state.showAddFridgeDialog) {
-        AddFridgeDialog(
+        AddFridgeItemDialog(
             onDismiss = viewModel::closeAddFridgeDialog,
-            onAdd = viewModel::addFridgeItem
+            onAdd = { name, grams, cat, risk, notes ->
+                viewModel.addFridgeItem(name, grams, cat, risk, notes)
+            }
         )
     }
 }
 
 @Composable
-private fun MealsTabContent(
-    state: DayPlanUiState,
+private fun TrackerAndMealsContent(
+    totalCalories: Float,
+    targetCalories: Int,
+    remainingCalories: Int,
+    totalProtein: Float,
+    targetProtein: Int,
+    totalCarbs: Float,
+    targetCarbs: Int,
+    totalFat: Float,
+    targetFat: Int,
+    totalStackingLoad: Float,
     meals: List<DayPlanMealEntity>,
-    onToggleHabit: (String) -> Unit,
+    fridgeCount: Int,
+    statusMessage: String?,
+    onGenerateFromFridge: () -> Unit,
+    onAddMealClick: () -> Unit,
     onDeleteMeal: (DayPlanMealEntity) -> Unit,
-    onAutoGenerate: () -> Unit
+    onClearToday: () -> Unit
 ) {
-    val totalCalories = meals.sumOf { it.calories.toDouble() }.toFloat()
-    val totalProtein = meals.sumOf { it.protein.toDouble() }.toFloat()
-    val totalCarbs = meals.sumOf { it.carbs.toDouble() }.toFloat()
-    val totalFat = meals.sumOf { it.fat.toDouble() }.toFloat()
-    val maxStacking = meals.maxOfOrNull { it.stackingLoad } ?: 0f
-
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Macro & Calorie Summary Card (MacroFactor / Cronometer Inspired)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Calories Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Calories Intake",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${totalCalories.toInt()} / $targetCalories kcal",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        Surface(
+                            color = if (remainingCalories >= 0) FodmapGreen.copy(alpha = 0.15f) else FodmapAmber.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = if (remainingCalories >= 0) "$remainingCalories kcal left" else "${-remainingCalories} kcal surplus",
+                                color = if (remainingCalories >= 0) FodmapGreen else FodmapAmber,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    // Main Calorie Progress Bar
+                    LinearProgressIndicator(
+                        progress = { (totalCalories / targetCalories).coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(5.dp)),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
+                    // Macro Breakdown Bars (Protein, Carbs, Fat)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        MacroProgressBar(
+                            label = "Protein",
+                            current = totalProtein,
+                            target = targetProtein,
+                            unit = "g",
+                            color = Color(0xFF2196F3),
+                            modifier = Modifier.weight(1f)
+                        )
+                        MacroProgressBar(
+                            label = "Carbs",
+                            current = totalCarbs,
+                            target = targetCarbs,
+                            unit = "g",
+                            color = Color(0xFFFF9800),
+                            modifier = Modifier.weight(1f)
+                        )
+                        MacroProgressBar(
+                            label = "Fat",
+                            current = totalFat,
+                            target = targetFat,
+                            unit = "g",
+                            color = Color(0xFF4CAF50),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // Stacking Load Risk Indicator
+                    val stackingColor = when {
+                        totalStackingLoad <= 2.0f -> FodmapGreen
+                        totalStackingLoad <= 3.5f -> FodmapAmber
+                        else -> FodmapRed
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Daily Lean Bulk Progress",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            text = "Daily Stacking Load: ${"%.2f".format(totalStackingLoad)}x",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = state.selectedDate,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            text = if (totalStackingLoad <= 2.0f) "Safe gut zone" else "Caution: space meals 3-4h",
+                            color = stackingColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
                         )
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        MacroBadge("Calories", "${totalCalories.toInt()} / 2,900 kcal")
-                        MacroBadge("Protein", "${totalProtein.toInt()}g")
-                        MacroBadge("Carbs", "${totalCarbs.toInt()}g")
-                        MacroBadge("Fat", "${totalFat.toInt()}g")
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    val stackColor = if (maxStacking < 1.0f) FodmapGreen else if (maxStacking < 1.5f) FodmapAmber else FodmapRed
-                    Text(
-                        text = "Peak FODMAP Stacking Load: ${"%.2f".format(maxStacking)} (${if (maxStacking < 1.0f) "Safe Green" else "Risk of Stacking"})",
-                        color = stackColor,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
             }
         }
 
+        // Action Buttons: Generate from Fridge & Add Food
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Daily Bulking Habits",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    HabitCheckboxRow("💧 Drink 3L Water (spread through day)", state.habitWater) { onToggleHabit("water") }
-                    HabitCheckboxRow("⏱️ Space meals by 3-4 hours (avoids stacking)", state.habitMealSpacing) { onToggleHabit("spacing") }
-                    HabitCheckboxRow("⚡ 5g Creatine Monohydrate with warm water", state.habitCreatine) { onToggleHabit("creatine") }
-                    HabitCheckboxRow("🌿 Digestive balance / Enzyme support", state.habitDigestion) { onToggleHabit("digestion") }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onGenerateFromFridge,
+                    modifier = Modifier.weight(1.3f),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Build Plan from Fridge", fontSize = 12.sp)
+                }
+
+                OutlinedButton(
+                    onClick = onAddMealClick,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Log Food", fontSize = 12.sp)
                 }
             }
         }
 
+        statusMessage?.let { msg ->
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = msg,
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        // Logged Meals Section
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -221,81 +388,182 @@ private fun MealsTabContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Planned Meals (${meals.size})",
+                    text = "Meals Today (${meals.size})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
-                OutlinedButton(onClick = onAutoGenerate) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null)
-                    Spacer(modifier = Modifier.padding(2.dp))
-                    Text("Auto Plan 2,900 kcal")
+                if (meals.isNotEmpty()) {
+                    TextButton(onClick = onClearToday) {
+                        Text("Clear All", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
 
         if (meals.isEmpty()) {
             item {
-                Text(
-                    text = "No meals planned for today. Tap 'Auto Plan 2,900 kcal' or use the + button to build your meals.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 10.dp)
-                )
-            }
-        }
-
-        items(meals, key = { it.id }) { meal ->
-            val riskColor = when (meal.risk) {
-                FodmapRisk.GREEN -> FodmapGreen
-                FodmapRisk.AMBER -> FodmapAmber
-                FodmapRisk.RED -> FodmapRed
-            }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = meal.mealType,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            Text(
-                                text = "• ${meal.foodName}",
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            Icons.Default.Restaurant,
+                            contentDescription = null,
+                            modifier = Modifier.size(40.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "${meal.grams}g | ${meal.calories.toInt()} kcal | P: ${meal.protein.toInt()}g • C: ${meal.carbs.toInt()}g • F: ${meal.fat.toInt()}g",
+                            text = "No meals logged for this day yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = if (fridgeCount > 0) "Tap 'Build Plan from Fridge' to auto-generate a $targetCalories kcal lean bulk plan!" else "Add ingredients to your Fridge inventory first.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(
-                            text = "Stacking load: ${"%.2f".format(meal.stackingLoad)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = riskColor,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    IconButton(onClick = { onDeleteMeal(meal) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Gray)
                     }
                 }
             }
+        } else {
+            // Group meals by mealType
+            val grouped = meals.groupBy { it.mealType }
+            grouped.forEach { (type, typeMeals) ->
+                item {
+                    val subCals = typeMeals.sumOf { it.calories.toDouble() }.toInt()
+                    val subProt = typeMeals.sumOf { it.protein.toDouble() }.toInt()
+                    val subCarbs = typeMeals.sumOf { it.carbs.toDouble() }.toInt()
+                    val subFat = typeMeals.sumOf { it.fat.toDouble() }.toInt()
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = type,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "$subCals kcal | P: ${subProt}g | C: ${subCarbs}g | F: ${subFat}g",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            typeMeals.forEach { meal ->
+                                MealRowItem(meal = meal, onDelete = { onDeleteMeal(meal) })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
 
 @Composable
-private fun FridgeTabContent(
+private fun MacroProgressBar(
+    label: String,
+    current: Float,
+    target: Int,
+    unit: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(text = label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            Text(
+                text = "${current.toInt()}/$target$unit",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        LinearProgressIndicator(
+            progress = { if (target > 0) (current / target).coerceIn(0f, 1f) else 0f },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp)),
+            color = color
+        )
+    }
+}
+
+@Composable
+private fun MealRowItem(
+    meal: DayPlanMealEntity,
+    onDelete: () -> Unit
+) {
+    val riskColor = when (meal.risk) {
+        FodmapRisk.GREEN -> FodmapGreen
+        FodmapRisk.AMBER -> FodmapAmber
+        FodmapRisk.RED -> FodmapRed
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(riskColor)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = meal.foodName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "${meal.grams}g | ${meal.calories.toInt()} kcal | P: ${meal.protein.toInt()}g C: ${meal.carbs.toInt()}g F: ${meal.fat.toInt()}g",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        IconButton(onClick = onDelete) {
+            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
+private fun FridgeSetupContent(
     items: List<FridgeItemEntity>,
-    onDelete: (FridgeItemEntity) -> Unit,
-    onGeneratePlan: () -> Unit
+    onAddItemClick: () -> Unit,
+    onDeleteItem: (FridgeItemEntity) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -304,77 +572,72 @@ private fun FridgeTabContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Card(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column {
                     Text(
-                        text = "Fridge & Pantry Inventory",
+                        text = "Fridge Inventory & Pantry",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Keep track of low-FODMAP foods available at home. The planner can construct your daily 2,900 kcal meals based on what you have in stock.",
-                        style = MaterialTheme.typography.bodySmall
+                        text = "The Day Planner builds meals exclusively using items listed here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Button(
-                        onClick = onGeneratePlan,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null)
-                        Spacer(modifier = Modifier.padding(4.dp))
-                        Text("Build Day Plan from Fridge")
-                    }
+                }
+                Button(onClick = onAddItemClick) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Add Item")
                 }
             }
         }
 
         if (items.isEmpty()) {
             item {
-                Text(
-                    text = "Your fridge is currently empty. Tap the + button to add chicken, rice, eggs, oats, etc.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 16.dp)
-                )
-            }
-        }
-
-        items(items, key = { it.id }) { item ->
-            val riskColor = when (item.risk) {
-                FodmapRisk.GREEN -> FodmapGreen
-                FodmapRisk.AMBER -> FodmapAmber
-                FodmapRisk.RED -> FodmapRed
-            }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = item.name, fontWeight = FontWeight.SemiBold)
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Default.Kitchen, contentDescription = null, modifier = Modifier.size(48.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Your fridge is empty!", fontWeight = FontWeight.Bold)
                         Text(
-                            text = "${item.quantityGrams}g in stock • ${item.category}",
+                            text = "Add staples like Jasmine Rice, Chicken Breast, Eggs, Olive Oil, or Oats so the AI and Day Planner can build your meals.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        item.notes?.let {
-                            Text(text = it, style = MaterialTheme.typography.labelSmall)
-                        }
                     }
-                    Text(
-                        text = item.risk.name,
-                        color = riskColor,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    )
-                    IconButton(onClick = { onDelete(item) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Gray)
+                }
+            }
+        } else {
+            items(items, key = { it.id }) { item ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = item.name, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "${item.quantityGrams}g in stock | ${item.category}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { onDeleteItem(item) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
@@ -383,111 +646,240 @@ private fun FridgeTabContent(
 }
 
 @Composable
-private fun MacroBadge(label: String, value: String) {
-    Column {
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f))
-        Text(text = value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+private fun HabitsContent(
+    state: DayPlanUiState,
+    onToggleHabit: (String) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Text(
+                text = "Gut & Bulking Daily Habits",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Key scientific IBS habits to maximize mass without bloating or motility disturbances.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        item {
+            HabitCheckItem(
+                title = "3 to 4-Hour Meal Spacing",
+                subtitle = "Allows Migrating Motor Complex (MMC) waves to clear small intestine",
+                checked = state.habitMealSpacing,
+                onToggle = { onToggleHabit("spacing") }
+            )
+        }
+
+        item {
+            HabitCheckItem(
+                title = "Hydration: 3.5+ Liters of Water",
+                subtitle = "Drink between meals, not in large volumes during meals",
+                checked = state.habitWater,
+                onToggle = { onToggleHabit("water") }
+            )
+        }
+
+        item {
+            HabitCheckItem(
+                title = "15-Min Post-Meal Digestion Walk",
+                subtitle = "Speeds gastric transit and dampens post-prandial blood sugar spikes",
+                checked = state.habitDigestionWalk,
+                onToggle = { onToggleHabit("walk") }
+            )
+        }
+
+        item {
+            HabitCheckItem(
+                title = "Ginger Tea (Sknjbir)",
+                subtitle = "Natural prokinetic that stimulates stomach emptying",
+                checked = state.habitGingerTea,
+                onToggle = { onToggleHabit("ginger") }
+            )
+        }
+
+        item {
+            HabitCheckItem(
+                title = "Digestive Enzymes / Lactase (if needed)",
+                subtitle = "Take with first bite of any amber or mixed food",
+                checked = state.habitEnzymes,
+                onToggle = { onToggleHabit("enzymes") }
+            )
+        }
     }
 }
 
 @Composable
-private fun HabitCheckboxRow(label: String, checked: Boolean, onToggle: () -> Unit) {
-    Row(
+private fun HabitCheckItem(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
+    Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clip(RoundedCornerShape(8.dp)),
+        colors = CardDefaults.cardColors(
+            containerColor = if (checked) FodmapGreen.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
+        )
     ) {
-        Checkbox(checked = checked, onCheckedChange = { onToggle() })
-        Text(text = label, style = MaterialTheme.typography.bodyMedium)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onToggle) {
+                Icon(
+                    imageVector = if (checked) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (checked) FodmapGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text(text = title, fontWeight = FontWeight.Bold)
+                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddMealDialog(
+    fridgeItems: List<FridgeItemEntity>,
     onDismiss: () -> Unit,
-    onAdd: (mealType: String, foodName: String, grams: Int, calories: Float, protein: Float, carbs: Float, fat: Float, stackingLoad: Float, risk: FodmapRisk) -> Unit
+    onAdd: (
+        type: String,
+        name: String,
+        grams: Int,
+        calories: Float,
+        protein: Float,
+        carbs: Float,
+        fat: Float,
+        risk: FodmapRisk
+    ) -> Unit
 ) {
     var mealType by remember { mutableStateOf("Breakfast") }
     var foodName by remember { mutableStateOf("") }
     var gramsText by remember { mutableStateOf("150") }
-    var caloriesText by remember { mutableStateOf("350") }
-    var proteinText by remember { mutableStateOf("25") }
-    var carbsText by remember { mutableStateOf("45") }
-    var fatText by remember { mutableStateOf("8") }
-
-    val mealTypes = listOf("Breakfast", "Lunch", "Pre-workout", "Dinner", "Snack")
+    var caloriesText by remember { mutableStateOf("450") }
+    var proteinText by remember { mutableStateOf("30") }
+    var carbsText by remember { mutableStateOf("50") }
+    var fatText by remember { mutableStateOf("10") }
+    var mealTypeExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Planned Meal") },
+        title = { Text("Log Food to Meal Plan", fontWeight = FontWeight.Bold) },
         text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    Text("Meal Type:", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        mealTypes.take(3).forEach { t ->
-                            OutlinedButton(
-                                onClick = { mealType = t },
-                                modifier = Modifier.weight(1f)
-                            ) { Text(t, style = MaterialTheme.typography.labelSmall) }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        mealTypes.drop(3).forEach { t ->
-                            OutlinedButton(
-                                onClick = { mealType = t },
-                                modifier = Modifier.weight(1f)
-                            ) { Text(t, style = MaterialTheme.typography.labelSmall) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExposedDropdownMenuBox(
+                    expanded = mealTypeExpanded,
+                    onExpandedChange = { mealTypeExpanded = !mealTypeExpanded }
+                ) {
+                    OutlinedTextField(
+                        value = mealType,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Meal Type") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = mealTypeExpanded) },
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = mealTypeExpanded,
+                        onDismissRequest = { mealTypeExpanded = false }
+                    ) {
+                        listOf("Breakfast", "Lunch", "Pre-Workout Snack", "Dinner", "Post-Workout / Evening").forEach { t ->
+                            DropdownMenuItem(
+                                text = { Text(t) },
+                                onClick = {
+                                    mealType = t
+                                    mealTypeExpanded = false
+                                }
+                            )
                         }
                     }
                 }
-                item {
+
+                if (fridgeItems.isNotEmpty()) {
+                    Text(
+                        text = "Quick pick from Fridge:",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        fridgeItems.take(3).forEach { f ->
+                            OutlinedButton(
+                                onClick = {
+                                    foodName = f.name
+                                    gramsText = f.quantityGrams.toString()
+                                },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
+                            ) {
+                                Text(f.name.take(15), fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = foodName,
+                    onValueChange = { foodName = it },
+                    label = { Text("Food Name") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = foodName,
-                        onValueChange = { foodName = it },
-                        label = { Text("Food name (e.g. Riz Jasmin + Poulet)") },
-                        modifier = Modifier.fillMaxWidth()
+                        value = gramsText,
+                        onValueChange = { gramsText = it },
+                        label = { Text("Grams") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = caloriesText,
+                        onValueChange = { caloriesText = it },
+                        label = { Text("Kcal") },
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = gramsText,
-                            onValueChange = { gramsText = it },
-                            label = { Text("Grams") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = caloriesText,
-                            onValueChange = { caloriesText = it },
-                            label = { Text("Calories") },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = proteinText,
-                            onValueChange = { proteinText = it },
-                            label = { Text("Protein (g)") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = carbsText,
-                            onValueChange = { carbsText = it },
-                            label = { Text("Carbs (g)") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = fatText,
-                            onValueChange = { fatText = it },
-                            label = { Text("Fat (g)") },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = proteinText,
+                        onValueChange = { proteinText = it },
+                        label = { Text("Protein (g)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = carbsText,
+                        onValueChange = { carbsText = it },
+                        label = { Text("Carbs (g)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = fatText,
+                        onValueChange = { fatText = it },
+                        label = { Text("Fat (g)") },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         },
@@ -495,21 +887,18 @@ private fun AddMealDialog(
             Button(
                 onClick = {
                     if (foodName.isNotBlank()) {
-                        onAdd(
-                            mealType,
-                            foodName,
-                            gramsText.toIntOrNull() ?: 100,
-                            caloriesText.toFloatOrNull() ?: 0f,
-                            proteinText.toFloatOrNull() ?: 0f,
-                            carbsText.toFloatOrNull() ?: 0f,
-                            fatText.toFloatOrNull() ?: 0f,
-                            0.4f,
-                            FodmapRisk.GREEN
-                        )
+                        val g = gramsText.toIntOrNull() ?: 100
+                        val c = caloriesText.toFloatOrNull() ?: 0f
+                        val p = proteinText.toFloatOrNull() ?: 0f
+                        val cb = carbsText.toFloatOrNull() ?: 0f
+                        val f = fatText.toFloatOrNull() ?: 0f
+                        onAdd(mealType, foodName.trim(), g, c, p, cb, f, FodmapRisk.GREEN)
                     }
                 },
                 enabled = foodName.isNotBlank()
-            ) { Text("Add Meal") }
+            ) {
+                Text("Log Food")
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -518,41 +907,38 @@ private fun AddMealDialog(
 }
 
 @Composable
-private fun AddFridgeDialog(
+private fun AddFridgeItemDialog(
     onDismiss: () -> Unit,
-    onAdd: (name: String, grams: Int, category: String, risk: FodmapRisk, notes: String?) -> Unit
+    onAdd: (name: String, grams: Int, cat: String, risk: FodmapRisk, notes: String?) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var gramsText by remember { mutableStateOf("500") }
     var category by remember { mutableStateOf("Protein") }
-    var risk by remember { mutableStateOf(FodmapRisk.GREEN) }
     var notes by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Item to Fridge / Pantry") },
+        title = { Text("Add Item to Fridge", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Item Name (e.g. Blanc de poulet)") },
+                    label = { Text("Item Name (e.g. Chicken Breast, Jasmine Rice)") },
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = gramsText,
-                        onValueChange = { gramsText = it },
-                        label = { Text("Quantity (grams)") },
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = category,
-                        onValueChange = { category = it },
-                        label = { Text("Category (e.g. Protein)") },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                OutlinedTextField(
+                    value = gramsText,
+                    onValueChange = { gramsText = it },
+                    label = { Text("Available Quantity (grams)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = category,
+                    onValueChange = { category = it },
+                    label = { Text("Category (Protein, Grain, Vegetable, Fat, Dairy)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -565,11 +951,14 @@ private fun AddFridgeDialog(
             Button(
                 onClick = {
                     if (name.isNotBlank()) {
-                        onAdd(name, gramsText.toIntOrNull() ?: 100, category, risk, notes.ifBlank { null })
+                        val g = gramsText.toIntOrNull() ?: 100
+                        onAdd(name.trim(), g, category.trim(), FodmapRisk.GREEN, notes.trim().ifBlank { null })
                     }
                 },
                 enabled = name.isNotBlank()
-            ) { Text("Save to Fridge") }
+            ) {
+                Text("Add to Fridge")
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
