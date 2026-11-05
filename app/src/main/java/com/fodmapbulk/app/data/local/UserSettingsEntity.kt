@@ -105,3 +105,4 @@ interface UserSettingsDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSettings(settings: UserSettingsEntity)
 }
+

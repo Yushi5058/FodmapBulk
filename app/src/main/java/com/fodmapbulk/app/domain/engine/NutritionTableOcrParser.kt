@@ -138,3 +138,4 @@ object NutritionTableOcrParser {
             .replace("[oO](?=[0-9])".toRegex(), "0") // OCR character fix
     }
 }
+
