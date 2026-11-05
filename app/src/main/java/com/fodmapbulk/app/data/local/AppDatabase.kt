@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.fodmapbulk.app.domain.model.FodmapRisk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,9 +20,10 @@ import org.json.JSONArray
         GroceryNoteEntity::class,
         FridgeItemEntity::class,
         DayPlanMealEntity::class,
-        BudgetExpenseEntity::class
+        BudgetExpenseEntity::class,
+        UserSettingsEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,6 +32,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun groceryDao(): GroceryDao
     abstract fun dayPlanDao(): DayPlanDao
     abstract fun budgetDao(): BudgetDao
+    abstract fun userSettingsDao(): UserSettingsDao
 
     companion object {
         @Volatile
@@ -51,16 +54,36 @@ abstract class AppDatabase : RoomDatabase() {
 }
 
 private class SeedDatabaseCallback(private val appContext: Context) : RoomDatabase.Callback() {
-    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+    override fun onCreate(db: SupportSQLiteDatabase) {
         super.onCreate(db)
+        seedAll(appContext)
+    }
+
+    override fun onOpen(db: SupportSQLiteDatabase) {
+        super.onOpen(db)
+        seedAll(appContext)
+    }
+
+    private fun seedAll(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            val database = AppDatabase.getDatabase(appContext)
-            if (database.foodDao().count() == 0) {
-                database.foodDao().insertAll(loadSeedFoods(appContext))
+            val database = AppDatabase.getDatabase(context)
+
+            // Seed / update comprehensive foods database if missing or old version with fewer items
+            if (database.foodDao().count() < 80) {
+                database.foodDao().insertAll(loadSeedFoods(context))
             }
+
+            // Seed initial Moroccan local fallback products
             if (database.localProductDao().count() == 0) {
                 database.localProductDao().insertAll(loadInitialMoroccanProducts())
             }
+
+            // Seed default user settings for TDEE & macro targets
+            if (database.userSettingsDao().getSettings() == null) {
+                database.userSettingsDao().insertSettings(UserSettingsEntity.default())
+            }
+
+            // Seed initial grocery markdown note if missing
             if (database.groceryDao().getNote(1) == null) {
                 database.groceryDao().saveNote(
                     GroceryNoteEntity(
@@ -74,7 +97,7 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
                             - [ ] 1 kg Flocons d'avoine (max 52g / portion)
                             - [ ] 500g Beurre de cacahuète pur sans mélasse
                             - [ ] 1 kg Bananes fermes (vertes/jaunes claires)
-                            - [ ] 6 Oeufs entiers bio
+                            - [ ] 12 Oeufs entiers bio
                             
                             > **Tips:**
                             > - Avoid garlic/onion powders in spice mixes (Ras el Hanout).
@@ -114,7 +137,7 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
     private fun loadInitialMoroccanProducts(): List<LocalProductEntity> {
         return listOf(
             LocalProductEntity(
-                barcode = "611100000001",
+                barcode = "6111000000010",
                 productName = "Croquants anis (Fekkas anis)",
                 brand = "Pâtisserie Artisanale",
                 ingredientsText = "Farine de blé, sucre, oeufs, graines d'anis, huile végétale, levure chimique.",
@@ -129,7 +152,7 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
                 isCustom = false
             ),
             LocalProductEntity(
-                barcode = "611100000002",
+                barcode = "6111000000027",
                 productName = "Café VIP grains",
                 brand = "VIP",
                 ingredientsText = "100% grains de café torréfié arabica et robusta",
@@ -144,40 +167,40 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
                 isCustom = false
             ),
             LocalProductEntity(
-                barcode = "3033490004529",
+                barcode = "3033490004543",
                 productName = "Ebly (Blé à poêler / précuit)",
                 brand = "Ebly",
                 ingredientsText = "100% blé dur précuit de qualité supérieure",
                 risk = FodmapRisk.AMBER,
-                flaggedTriggers = "Wheat (Blé dur)",
-                primaryFodmapSubgroup = "Fructans / GOS",
-                caloriesPer100g = 351f,
+                flaggedTriggers = "Durum wheat (Ble dur)",
+                primaryFodmapSubgroup = "Fructans (portion dependent: wheat)",
+                caloriesPer100g = 350f,
                 proteinPer100g = 12.5f,
-                carbsPer100g = 68.0f,
-                fatPer100g = 1.8f,
-                notes = "Grains de blé dur précuit. Attention au volume : portion verte recommandée ~45g cru (100g cuit). Au-delà, risque de cumul de fructanes.",
+                carbsPer100g = 70.0f,
+                fatPer100g = 2.0f,
+                notes = "Blé dur précuit. Riche en fructanes. Portion verte max: 45g cru (approx 85-90g cuit). Au-delà, risque de ballonnement chez les personnes sensibles aux fructanes.",
                 isCustom = false
             ),
             LocalProductEntity(
-                barcode = "6111242100010",
-                productName = "Couscous Dari Semoule Moyenne",
+                barcode = "6111122233344",
+                productName = "Couscous Dari Moyen",
                 brand = "Dari",
-                ingredientsText = "100% semoule de blé dur de qualité supérieure",
+                ingredientsText = "Semoule de blé dur de qualité supérieure",
                 risk = FodmapRisk.AMBER,
-                flaggedTriggers = "Wheat flour (Farine de ble)",
-                primaryFodmapSubgroup = "Fructans",
-                caloriesPer100g = 360f,
+                flaggedTriggers = "Wheat semolina (Semoule de ble)",
+                primaryFodmapSubgroup = "Fructans (wheat)",
+                caloriesPer100g = 355f,
                 proteinPer100g = 12.0f,
-                carbsPer100g = 73.0f,
+                carbsPer100g = 72.0f,
                 fatPer100g = 1.5f,
-                notes = "Couscous marocain standard. Limiter la portion à 60g cuit ou opter pour du couscous de maïs / riz pour un repas 100% vert.",
+                notes = "Couscous marocain traditionnel au blé dur. Limiter à 60g cuit ou remplacer par du couscous de maïs pour un plat 100% vert.",
                 isCustom = false
             ),
             LocalProductEntity(
-                barcode = "611100000004",
-                productName = "Huile d'olive extra vierge Terroir",
-                brand = "Zit Zitoun Maroc",
-                ingredientsText = "100% huile d'olive vierge extra pressée à froid",
+                barcode = "6111122233351",
+                productName = "Huile d'olive Zit Zitoun",
+                brand = "Terroir Marocain",
+                ingredientsText = "100% huile d'olive vierge extra de première pression à froid",
                 risk = FodmapRisk.GREEN,
                 flaggedTriggers = "",
                 primaryFodmapSubgroup = "None",
@@ -185,22 +208,22 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
                 proteinPer100g = 0f,
                 carbsPer100g = 0f,
                 fatPer100g = 100f,
-                notes = "Pure graisse mono-insaturée. Idéale pour infuser avec des gousses d'ail (l'allicine n'est pas soluble dans l'huile, donnant le goût sans les FODMAPs!).",
+                notes = "Huile d'olive pure du Maroc. 0 FODMAP. Source idéale de lipides mono-insaturés pour augmenter facilement les calories en prise de masse.",
                 isCustom = false
             ),
             LocalProductEntity(
-                barcode = "611100000005",
-                productName = "Raibi Jamila Grenadine",
+                barcode = "6111122233368",
+                productName = "Raibi Jamila",
                 brand = "Centrale Danone",
-                ingredientsText = "Lait pasteurisé écrémé, sucre, sirop de grenadine, amidon modifié, ferments lactiques.",
-                risk = FodmapRisk.RED,
-                flaggedTriggers = "High-lactose milk powder, Sucre/Sirop",
-                primaryFodmapSubgroup = "Lactose & Disaccharides",
-                caloriesPer100g = 85f,
-                proteinPer100g = 2.5f,
-                carbsPer100g = 16.0f,
-                fatPer100g = 1.5f,
-                notes = "Boisson lactée très riche en lactose et sucres rapides. Déconseillée en phase d'élimination sauf prise de lactase.",
+                ingredientsText = "Lait fermenté, sucre, eau, arôme grenadine, colorants naturels.",
+                risk = FodmapRisk.AMBER,
+                flaggedTriggers = "Fermented milk (Lait fermente / Lactose)",
+                primaryFodmapSubgroup = "Lactose",
+                caloriesPer100g = 82f,
+                proteinPer100g = 2.8f,
+                carbsPer100g = 14.0f,
+                fatPer100g = 1.6f,
+                notes = "Lait fermenté à la grenadine très populaire au Maroc. Contient du lactose non filtré. Portion tolérée: 20-30ml ou prendre avec enzyme lactase.",
                 isCustom = false
             )
         )

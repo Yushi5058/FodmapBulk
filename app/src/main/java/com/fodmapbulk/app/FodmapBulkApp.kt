@@ -33,4 +33,5 @@ class AppContainer(context: android.content.Context) {
     val groceryDao = database.groceryDao()
     val dayPlanDao = database.dayPlanDao()
     val budgetDao = database.budgetDao()
+    val userSettingsDao = database.userSettingsDao()
 }
