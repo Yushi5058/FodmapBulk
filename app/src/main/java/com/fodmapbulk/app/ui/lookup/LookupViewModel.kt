@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.fodmapbulk.app.data.local.FoodEntity
 import com.fodmapbulk.app.data.repository.FoodRepository
 import com.fodmapbulk.app.domain.engine.PortionCalculator
+import com.fodmapbulk.app.domain.model.FodmapRisk
 import com.fodmapbulk.app.domain.model.PortionAnalysis
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,14 +23,38 @@ class LookupViewModel(private val repository: FoodRepository) : ViewModel() {
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
+    private val _selectedCategory = MutableStateFlow("All")
+    val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
+
+    private val _selectedRisk = MutableStateFlow<FodmapRisk?>(null)
+    val selectedRisk: StateFlow<FodmapRisk?> = _selectedRisk.asStateFlow()
+
     private val _selectedFood = MutableStateFlow<FoodEntity?>(null)
     val selectedFood: StateFlow<FoodEntity?> = _selectedFood.asStateFlow()
 
     private val _grams = MutableStateFlow(100)
     val grams: StateFlow<Int> = _grams.asStateFlow()
 
-    val foods: StateFlow<List<FoodEntity>> = _query.flatMapLatest { query ->
-        repository.search(query)
+    val categories: StateFlow<List<String>> = repository.categories
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val foods: StateFlow<List<FoodEntity>> = combine(_query, _selectedCategory, _selectedRisk) { q, cat, risk ->
+        Triple(q, cat, risk)
+    }.flatMapLatest { (q, cat, risk) ->
+        combine(repository.search(q, if (cat == "All") null else cat)) { foodsListArray ->
+            val list = foodsListArray[0]
+            if (risk == null) {
+                list
+            } else {
+                list.filter { food ->
+                    when (risk) {
+                        FodmapRisk.GREEN -> food.greenMaxGrams >= 100
+                        FodmapRisk.AMBER -> food.greenMaxGrams in 21..99
+                        FodmapRisk.RED -> food.greenMaxGrams <= 20
+                    }
+                }
+            }
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val analysis: StateFlow<PortionAnalysis?> = combine(_selectedFood, _grams) { food, grams ->
@@ -38,6 +63,14 @@ class LookupViewModel(private val repository: FoodRepository) : ViewModel() {
 
     fun setQuery(value: String) {
         _query.update { value }
+    }
+
+    fun selectCategory(category: String) {
+        _selectedCategory.update { category }
+    }
+
+    fun selectRisk(risk: FodmapRisk?) {
+        _selectedRisk.update { risk }
     }
 
     fun selectFood(food: FoodEntity) {
