@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +21,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,10 +42,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fodmapbulk.app.domain.engine.ChatMessage
 import com.fodmapbulk.app.domain.engine.MessageSender
 import com.fodmapbulk.app.ui.components.SimpleMarkdownView
+import com.fodmapbulk.app.ui.theme.FodmapGreen
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -50,12 +58,13 @@ fun AssistantScreen(
     val listState = rememberLazyListState()
 
     val suggestions = listOf(
-        "3,000 kcal lean bulk day plan",
-        "Is Ebly safe for bulking?",
-        "Can I eat Croquants anis?",
-        "How to make Low-FODMAP Moroccan Tagine",
+        "Plan my meals from fridge",
+        "Add 1kg chicken and rice to grocery",
+        "Monash 3-phase protocol",
         "Explain FODMAP stacking",
-        "Best protein powders for IBS"
+        "Why garlic oil is low FODMAP",
+        "Is Ebly safe for bulking?",
+        "Write note: buy lactase enzymes"
     )
 
     LaunchedEffect(state.messages.size) {
@@ -77,19 +86,19 @@ fun AssistantScreen(
             Icon(Icons.Default.Psychology, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Column {
                 Text(
-                    text = "Local AI FODMAP Coach",
+                    text = "Monash Research AI Coach & Agent",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "100% Offline • Moroccan cuisine & lean bulking intelligence",
+                    text = "100% Offline • Clinical FODMAPs, Prompt-Guarded, Task Automations",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        Spacer(modifier = Modifier.padding(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         // Quick suggestions
         FlowRow(
@@ -99,12 +108,17 @@ fun AssistantScreen(
             suggestions.forEach { prompt ->
                 AssistChip(
                     onClick = { viewModel.sendMessage(prompt) },
-                    label = { Text(prompt, style = MaterialTheme.typography.labelSmall) }
+                    label = { Text(prompt, fontSize = 11.sp) },
+                    leadingIcon = {
+                        if (prompt.startsWith("Plan") || prompt.startsWith("Add") || prompt.startsWith("Write")) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(12.dp))
+                        }
+                    }
                 )
             }
         }
 
-        Spacer(modifier = Modifier.padding(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         // Messages list
         LazyColumn(
@@ -114,45 +128,53 @@ fun AssistantScreen(
                 .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(state.messages, key = { it.id }) { msg ->
-                MessageBubble(message = msg)
+            items(state.messages, key = { it.id }) { message ->
+                MessageBubble(message = message)
             }
 
             if (state.isThinking) {
                 item {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Start
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(8.dp)
                     ) {
-                        CircularProgressIndicator(strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = "Consulting Monash research database...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.padding(4.dp))
-
-        // Input row
+        // Input bar
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedTextField(
                 value = state.inputText,
                 onValueChange = viewModel::setInputText,
-                placeholder = { Text("Ask about Moroccan foods, bulking, IBS...") },
+                placeholder = { Text("Ask Monash research or automate tasks...") },
                 modifier = Modifier.weight(1f),
-                maxLines = 3
+                maxLines = 3,
+                shape = RoundedCornerShape(20.dp)
             )
+
             IconButton(
                 onClick = { viewModel.sendMessage() },
-                enabled = state.inputText.isNotBlank()
+                enabled = state.inputText.isNotBlank() && !state.isThinking
             ) {
                 Icon(
-                    Icons.AutoMirrored.Filled.Send,
+                    imageVector = Icons.AutoMirrored.Filled.Send,
                     contentDescription = "Send",
-                    tint = if (state.inputText.isNotBlank()) MaterialTheme.colorScheme.primary else Color.Gray
+                    tint = if (state.inputText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -160,33 +182,65 @@ fun AssistantScreen(
 }
 
 @Composable
-fun MessageBubble(message: ChatMessage) {
+private fun MessageBubble(message: ChatMessage) {
     val isUser = message.sender == MessageSender.USER
-    val alignment = if (isUser) Alignment.End else Alignment.Start
-    val bg = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    val bubbleColor = if (isUser) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val textColor = if (isUser) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = alignment
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 320.dp)
+                .widthIn(max = 330.dp)
                 .clip(
                     RoundedCornerShape(
-                        topStart = 14.dp,
-                        topEnd = 14.dp,
-                        bottomStart = if (isUser) 14.dp else 2.dp,
-                        bottomEnd = if (isUser) 2.dp else 14.dp
+                        topStart = 16.dp,
+                        topEnd = 16.dp,
+                        bottomStart = if (isUser) 16.dp else 2.dp,
+                        bottomEnd = if (isUser) 2.dp else 16.dp
                     )
                 )
-                .background(bg)
+                .background(bubbleColor)
                 .padding(12.dp)
         ) {
             if (isUser) {
-                Text(text = message.text, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = message.text,
+                    color = textColor,
+                    style = MaterialTheme.typography.bodyMedium
+                )
             } else {
-                SimpleMarkdownView(markdown = message.text)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SimpleMarkdownView(markdown = message.text)
+
+                    message.actionSummary?.let { summary ->
+                        Surface(
+                            color = FodmapGreen.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = FodmapGreen, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = summary,
+                                    color = FodmapGreen,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

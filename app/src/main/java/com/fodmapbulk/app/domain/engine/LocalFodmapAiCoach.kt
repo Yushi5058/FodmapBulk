@@ -6,7 +6,8 @@ data class ChatMessage(
     val id: Long = System.currentTimeMillis(),
     val sender: MessageSender,
     val text: String,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val actionSummary: String? = null
 )
 
 enum class MessageSender {
@@ -14,171 +15,285 @@ enum class MessageSender {
     AI_COACH
 }
 
+sealed class CoachAction {
+    data class GenerateDayPlan(val message: String = "Generated daily meals from Fridge") : CoachAction()
+    data class AddToGrocery(val items: List<String>) : CoachAction()
+    data class AppendNote(val text: String) : CoachAction()
+    data class AddToFridge(val items: List<String>) : CoachAction()
+}
+
+data class CoachResponse(
+    val replyText: String,
+    val action: CoachAction? = null,
+    val actionSummary: String? = null
+)
+
 object LocalFodmapAiCoach {
 
-    fun ask(userPrompt: String): String {
-        val prompt = normalize(userPrompt)
+    fun processMessage(userPrompt: String): CoachResponse {
+        val sanitized = sanitize(userPrompt)
+        val normalized = normalize(sanitized)
 
+        // 1. Security & Prompt Injection Guard
+        if (isMaliciousOrOffTopic(normalized)) {
+            return CoachResponse(
+                replyText = "🛡️ **Security Guard**: I am your dedicated **FODMAP & Lean Bulking Coach**. " +
+                        "I operate strictly within the domains of low-FODMAP nutrition, Monash University IBS research, " +
+                        "bodybuilding meal planning, Moroccan cuisine adaptations, and app automations. " +
+                        "How can I help you optimize your gut health, calories, or meal plan today?",
+                action = null,
+                actionSummary = null
+            )
+        }
+
+        // 2. Agentic Automation Recognition
+        val automationResponse = checkAutomationActions(sanitized, normalized)
+        if (automationResponse != null) {
+            return automationResponse
+        }
+
+        // 3. Monash University Research & Clinical Knowledge Base
+        val clinicalResponse = queryMonashClinicalKnowledge(normalized)
+        return CoachResponse(
+            replyText = clinicalResponse,
+            action = null,
+            actionSummary = null
+        )
+    }
+
+    private fun containsAny(text: String, vararg keywords: String): Boolean {
+        val lower = text.lowercase()
+        return keywords.any { lower.contains(it.lowercase()) }
+    }
+
+    private fun checkAutomationActions(raw: String, norm: String): CoachResponse? {
+        // A. Meal Planning Automation
+        if (containsAny(norm, "plan my meal", "generate meal", "plan my day", "build my plan", "generate day plan", "make meal plan", "planifier mes repas")) {
+            return CoachResponse(
+                replyText = "⚡ **Agent Action**: I have reviewed your **Fridge Setup** and generated a personalized low-FODMAP meal plan distributed across your target calories! Head over to the **Day Plan** tab to review the exact meals, portion sizes, and stacking safety score.",
+                action = CoachAction.GenerateDayPlan(),
+                actionSummary = "✓ Auto-generated Day Plan from Fridge inventory"
+            )
+        }
+
+        // B. Populate Grocery List Automation
+        if (containsAny(norm, "add to grocery", "put on grocery", "add to shopping", "buy ", "acheter ", "ajouter aux courses", "ajouter a la liste")) {
+            val items = extractItemsList(raw)
+            if (items.isNotEmpty()) {
+                val listText = items.joinToString(", ")
+                return CoachResponse(
+                    replyText = "🛒 **Agent Action**: Added the following ${items.size} item(s) directly to your **Grocery List**: **$listText**. Safe shopping!",
+                    action = CoachAction.AddToGrocery(items),
+                    actionSummary = "✓ Added ${items.size} item(s) to Grocery List"
+                )
+            }
+        }
+
+        // C. Write in Markdown Notes Automation
+        if (containsAny(norm, "write note", "note down", "add to note", "noter ", "ecrire dans note")) {
+            val noteContent = extractNoteText(raw)
+            if (noteContent.isNotBlank()) {
+                return CoachResponse(
+                    replyText = "📝 **Agent Action**: Successfully appended your note to the **Markdown Shopping Notes**:\n> \"$noteContent\"",
+                    action = CoachAction.AppendNote(noteContent),
+                    actionSummary = "✓ Appended note to Markdown Notes"
+                )
+            }
+        }
+
+        // D. Add to Fridge Automation
+        if (containsAny(norm, "put in fridge", "add to fridge", "mettre dans le frigo", "ajouter au frigo")) {
+            val items = extractItemsList(raw)
+            if (items.isNotEmpty()) {
+                val listText = items.joinToString(", ")
+                return CoachResponse(
+                    replyText = "🧊 **Agent Action**: Stored **$listText** into your **Fridge Inventory**. These items are now available for automatic meal plan generation!",
+                    action = CoachAction.AddToFridge(items),
+                    actionSummary = "✓ Added ${items.size} item(s) to Fridge Inventory"
+                )
+            }
+        }
+
+        return null
+    }
+
+    private fun queryMonashClinicalKnowledge(norm: String): String {
         return when {
             // Greetings
-            containsAny(prompt, "salam", "bonjour", "hello", "hi", "salut", "hey") && prompt.length < 25 -> {
-                "Salam! I am your offline Low-FODMAP Bulking Coach. I specialize in helping you hit 2,800 - 3,500 kcal for lean muscle building without triggering IBS or bloating. Ask me about Moroccan foods, meal plans, Ebly, spices, or bulking swaps!"
+            containsAny(norm, "salam", "bonjour", "hello", "hi", "salut", "hey") && norm.length < 30 -> {
+                "Salam! I am your Monash-backed **FODMAP Bulking Coach**. I specialize in helping you hit 2,800 - 3,500 kcal for lean muscle building without triggering IBS or bloating. " +
+                "You can ask me about Monash research, FODMAP stacking, sourdough fermentation, Moroccan cuisine swaps, or ask me to **plan your meals from your fridge** or **add items to your grocery list**!"
             }
 
-            // Croquants anis / Moroccan sweets
-            containsAny(prompt, "croquant", "anis", "anise", "fekkas", "kaab") -> {
+            // Monash 3-Phase Diet Protocol
+            containsAny(norm, "monash", "phase", "protocol", "elimination", "reintroduction", "etapes") -> {
                 """
-                **Croquants aux graines d'anis (Fekkas)**:
-                • **FODMAP Status**: AMBER / Caution (Portion-dependent).
-                • **Key Triggers**:
-                  1. Farine de blé (wheat flour): high in Fructans / GOS in standard portions.
-                  2. Graines d'anis (aniseed): contains fructans at doses above 1 tablespoon.
-                • **Bulking Recommendation**:
-                  Keep your portion to **25g - 30g max** (about 1-2 small croquants) with a meal. 
-                  Do not combine with other amber foods (like oats or Ebly) in the same 3-hour window to avoid stacking.
-                """.trimIndent()
-            }
-
-            // Ebly / Blé à poêler
-            containsAny(prompt, "ebly", "ble dur", "durum wheat") -> {
-                """
-                **Ebly (Blé dur précuit à poêler)**:
-                • **FODMAP Status**: AMBER (Portion-dependent).
-                • **Safe Serving**:
-                  - Green limit: **40g - 45g dry** (approx. 90g - 100g cooked).
-                  - High risk: > 120g cooked (fructan overload).
-                • **Lean Bulking Strategy**:
-                  If you need 150g+ of carbs in a meal, pair a small portion of Ebly (45g) with an unlimited green carb like **White Jasmine or Basmati rice** or **Potatoes**.
-                """.trimIndent()
-            }
-
-            // Coffee / Café VIP
-            containsAny(prompt, "cafe", "coffee", "vip", "grains") -> {
-                """
-                **Café VIP en grains / Pure Coffee**:
-                • **FODMAP Status**: GREEN (Naturally FODMAP-free).
-                • **Notes**:
-                  Black coffee contains 0 FODMAPs. It is an excellent pre-workout energy booster for bulking.
-                  *Caution*: Excess caffeine can speed up gut motility in sensitive IBS individuals. Stick to 1-2 cups per day and avoid drinking on an empty stomach.
-                """.trimIndent()
-            }
-
-            // Moroccan Tagine / Cooking tips
-            containsAny(prompt, "tagine", "tajine", "maroc", "morocc", "chermoula", "harira", "couscous") -> {
-                """
-                **Low-FODMAP Moroccan Cooking Guide**:
-                1. **Garlic & Onion Replacement**:
-                   - Use **Garlic-infused olive oil** (Zit Zitoun infused with garlic cloves, then strained). Allicin and fructans are water-soluble, NOT oil-soluble! You get the aroma with 0 FODMAPs.
-                   - Use the **dark green tops of spring onions** (Ciboule/Ciboulette).
-                2. **Safe Moroccan Spices**:
-                   - Cumin (Kamoun), Curcuma (Turmeric), Ginger (Sknjbir), Paprika (Tahmira), Cinnamon (Karfa), Saffron (Zaafrane beldi).
-                3. **Couscous Swap**:
-                   - Standard wheat couscous is high in fructans. Swap with **Couscous de maïs (Corn couscous)** or **Couscous de riz**, or limit standard couscous to 60g cooked.
-                4. **Harira Adjustment**:
-                   - Replace wheat flour thickener (Tadwira) with rice flour or cornstarch. Limit rinsed canned chickpeas to 40g and omit lentils.
-                """.trimIndent()
-            }
-
-            // 3000 kcal lean bulk plan
-            containsAny(prompt, "3000", "3500", "bulk", "plan", "lean bulk", "regime", "calorie", "prise de masse") -> {
-                """
-                **Sample 3,000 kcal Low-FODMAP Lean Bulk Day**:
-
-                • **Meal 1 - Breakfast (750 kcal, 40g P)**:
-                  - 50g Rolled Oats (cooked in water or lactose-free milk)
-                  - 30g Whey Protein Isolate (WPI 90+)
-                  - 1 Firm Banana (semi-ripe)
-                  - 30g Pure Peanut Butter + 1 tbsp Chia seeds
-
-                • **Meal 2 - Lunch (850 kcal, 55g P)**:
-                  - 150g White Jasmine Rice (dry weight ~ 350g cooked)
-                  - 180g Chicken Breast (seasoned with cumin, paprika, olive oil)
-                  - 100g Steamed Carrots & Cucumber slices
-                  - 1.5 tbsp Extra Virgin Olive Oil
-
-                • **Meal 3 - Pre-Workout Snack (450 kcal, 25g P)**:
-                  - 200g Lactose-free Greek Yogurt
-                  - 30g Rice cakes with 1 tsp honey or maple syrup
-                  - 1 Espresso (Café VIP grains)
-
-                • **Meal 4 - Post-Workout Dinner (950 kcal, 60g P)**:
-                  - 300g Boiled Potatoes or 130g Jasmine Rice
-                  - 200g Lean Ground Beef or Salmon Fillet
-                  - 75g Broccoli florets (safe green portion)
-                  - 2 tbsp Extra Virgin Olive Oil (drizzled post-cooking)
-
-                *Total: ~3,000 kcal | 180g Protein | 380g Carbs | 85g Fat | FODMAP Stacking Score: < 1.0!*
-                """.trimIndent()
-            }
-
-            // Stacking
-            containsAny(prompt, "stack", "stacking", "cumul", "overlap") -> {
-                """
-                **Understanding FODMAP Stacking**:
-                • Stacking happens when multiple **AMBER (caution)** foods from the same subgroup (e.g. Fructans or GOS) are consumed together within 3-4 hours.
-                • **Example of a Stacking Trap**:
-                  - 50g Oats (Amber fructan limit) +
-                  - 1 cup Almond milk (Amber GOS limit) +
-                  - 1 ripe banana (Amber fructan)
-                  *Result: Your digestive system experiences a RED load!*
-                • **Golden Rule for Bulking**:
-                  Combine **1 Amber food max** with **Unlimited Green foods** (white rice, chicken, eggs, potatoes, olive oil, cucumbers, carrots).
-                """.trimIndent()
-            }
-
-            // Protein & Supplements
-            containsAny(prompt, "protein", "whey", "isolate", "creatine", "supplement") -> {
-                """
-                **Safe Bulking Supplements for IBS**:
-                1. **Whey Protein Isolate (WPI)**:
-                   - Look for 90%+ purity. Lactose is filtered out during microfiltration.
-                   - Avoid Whey Concentrate (WPC) which retains lactose.
-                2. **Creatine Monohydrate**:
-                   - 100% Low-FODMAP. Take 3-5g daily. Dissolve in warm water to avoid osmotic diarrhea.
-                3. **Peanut Butter**:
-                   - Check ingredients: only roasted peanuts and salt. Avoid brands with molasses or high-fructose corn syrup. Max 32g (2 tbsp) per meal.
-                """.trimIndent()
-            }
-
-            // Garlic / Onion
-            containsAny(prompt, "garlic", "ail", "onion", "oignon", "shallot", "echalote") -> {
-                """
-                **Garlic & Onion Alert**:
-                • Garlic and onion contain concentrated **Fructans**. They are among the most potent IBS triggers even in micro-doses.
-                • **Crucial Trick**:
-                  Fructans are soluble in water, but **insoluble in oil**.
-                  Heat olive oil in a pan, toss in crushed garlic cloves for 3-5 minutes, then **discard the cloves**. The oil keeps the authentic garlic flavor without the fructan sugars!
-                """.trimIndent()
-            }
-
-            // General / Default fallback
-            else -> {
-                """
-                **Low-FODMAP Bulking Advice**:
-                For a successful lean bulk without gut distress:
-                1. Build meals around **unlimited green carbs**: White rice, potatoes, quinoa.
-                2. Base your proteins on **pure meats & eggs**: Chicken breast, beef, canned tuna in water, eggs, and whey isolate.
-                3. Use **olive oil & peanut butter** (<=32g) to hit high calorie targets without bloating.
-                4. Space meals by 3 to 4 hours to let your small intestine clear previous FODMAP loads.
+                📚 **Monash University 3-Phase FODMAP Protocol**:
                 
-                You can ask me specifically:
-                - *"Is Ebly safe for bulking?"*
-                - *"Can I eat Croquants anis?"*
-                - *"3000 kcal day plan"*
-                - *"Moroccan Low-FODMAP Tagine recipe"*
+                1. **Phase 1: Strict Elimination (2 to 6 weeks)**:
+                   - Swap all high-FODMAP foods for low-FODMAP green alternatives.
+                   - Goal: 100% symptom resolution and baseline gut reset.
+                2. **Phase 2: Systematic Reintroduction (6 to 8 weeks)**:
+                   - Challenge one FODMAP group at a time over 3 days (e.g. Day 1: 1/4 tsp honey; Day 2: 1/2 tsp; Day 3: 1 tsp for excess fructose).
+                   - Identify individual sensitivities vs well-tolerated sugars.
+                3. **Phase 3: FODMAP Personalization (Long-term)**:
+                   - Re-incorporate well-tolerated FODMAPs to maintain microbiome diversity while keeping known triggers restricted.
                 """.trimIndent()
+            }
+
+            // FODMAP Stacking Science
+            containsAny(norm, "stacking", "accumulation", "empilement", "overlap", "window") -> {
+                """
+                🔬 **Monash FODMAP Stacking Science**:
+                
+                • **The Mechanism**:
+                  Even if multiple foods in a single meal are individually classified as "Green" (safe), they may contain small sub-threshold amounts of the same FODMAP group (e.g., fructans in oats + fructans in blueberries + fructans in dark chocolate).
+                • **The 3-4 Hour Rule**:
+                  Small intestinal transit takes approximately 3 to 4 hours. Consuming multiple green/amber portions within this window can cause sugars to accumulate past the gut's absorptive threshold, triggering osmotic fluid influx and colon fermentation.
+                • **Coach Advice**:
+                  Space your bulking meals at least 3 to 3.5 hours apart. This allows the **Migrating Motor Complex (MMC)** to sweep clean the small intestine before the next meal arrives.
+                """.trimIndent()
+            }
+
+            // Garlic & Onion Oil Chemistry
+            containsAny(norm, "garlic", "onion", "ail", "oignon", "oil", "huile") -> {
+                """
+                🧄 **Garlic & Onion Oil Chemistry (Monash Validated)**:
+                
+                • **The Science**:
+                  Fructans (the IBS trigger in allium vegetables) are **water-soluble oligosaccharides** (hydrophilic polar molecules). They are completely **insoluble in lipids/fats** (hydrophobic triglycerides).
+                • **How to make 100% FODMAP-free Garlic Olive Oil**:
+                  1. Heat whole garlic cloves in extra virgin olive oil (Zit Zitoun) over low-medium heat for 10-15 minutes until fragrant.
+                  2. **Strain completely** through a fine sieve so NO solid garlic particles remain.
+                  3. The aroma and lipid-soluble flavor compounds (allicin breakdown products) dissolve into the oil, while **zero fructans** transfer into the oil!
+                """.trimIndent()
+            }
+
+            // Sourdough Fermentation
+            containsAny(norm, "sourdough", "levain", "bread", "pain", "spelt", "epeautre") -> {
+                """
+                🍞 **Sourdough & Fructan Degradation (Monash Research)**:
+                
+                • **Why Traditional Sourdough is Low FODMAP**:
+                  Monash University testing revealed that traditional slow-fermentation (12 to 24 hours) with wild lactobacillus and sourdough yeast breaks down fructans by up to **70%**.
+                • **Spelt Sourdough vs Wheat Bread**:
+                  - Modern fast-yeast supermarket bread = **High Red Fructan trigger**.
+                  - Traditional 100% Spelt Sourdough = **Low FODMAP Green at 2 slices (52g)**!
+                  - Note: It is low-FODMAP, not gluten-free (IBS individuals tolerate gluten protein; it is the fructan carbohydrate that causes the fermentation).
+                """.trimIndent()
+            }
+
+            // Legumes, Lentils & Canned Leaching
+            containsAny(norm, "lentil", "lentille", "chickpea", "pois chiche", "legume", "haricot") -> {
+                """
+                🫘 **Legumes & The Canning Leaching Effect**:
+                
+                • **Why Canned is Safe but Dried is High FODMAP**:
+                  Galacto-oligosaccharides (GOS) are water-soluble carbohydrates. During canning, GOS leaches out of the legumes into the surrounding water.
+                • **Golden Rules for Bulking Pulses**:
+                  1. Always discard the canning liquid (aquafaba).
+                  2. Rinse thoroughly under running water in a colander for 30 seconds.
+                  3. Canned rinsed lentils are **Green at 46g (1/4 cup)**.
+                  4. Canned rinsed chickpeas are **Green at 42g (1/4 cup)**.
+                  5. Dried lentils boiled at home retain all GOS and remain **High Red**.
+                """.trimIndent()
+            }
+
+            // Moroccan Specialties & Tagine
+            containsAny(norm, "morocco", "maroc", "tagine", "tajine", "ebly", "croquant", "couscous", "raibi") -> {
+                """
+                🇲🇦 **Moroccan Low-FODMAP Bulking Strategy**:
+                
+                • **Tagine Cooking**:
+                  - Sauté meat in garlic-infused Zit Zitoun (olive oil) instead of diced onions/garlic.
+                  - Use scallion green tops (Ciboulette) for onion flavor.
+                  - Safe spices: Cumin (Kamoun), Turmeric (Curcuma), Ginger (Sknjbir), Paprika (Tahmira), Cinnamon (Karfa).
+                • **Couscous Choice**:
+                  - Dari wheat couscous contains fructans (limit to 60g cooked).
+                  - Swap for **Couscous de maïs (Corn couscous)** or **Couscous de riz** for zero-FODMAP large portions!
+                • **Ebly**:
+                  - Parboiled durum wheat. Safe limit: 45g dry (approx 90g cooked).
+                • **Croquants anis (Fekkas)**:
+                  - Safe portion: 25-30g (1-2 biscuits) with meals.
+                """.trimIndent()
+            }
+
+            // Supplements: Creatine, Whey, Glutamine
+            containsAny(norm, "creatine", "whey", "protein powder", "supplement", "glutamine") -> {
+                """
+                🏋️ **Bodybuilding Supplements & IBS Safety**:
+                
+                • **Creatine Monohydrate**:
+                  - Naturally 100% FODMAP-free.
+                  - *Best Practice*: Avoid rapid "loading phases" (20g/day) which can cause mild osmotic water shifts in the gut. Take 3g to 5g daily dissolved in warm water with a post-workout meal.
+                • **Whey Protein**:
+                  - **Whey Protein Isolate (WPI 90+)**: Lactose is filtered down to <0.2g per serving. Safe!
+                  - **Whey Concentrate (WPC 80)**: Contains 4-8% lactose. Can trigger gas; avoid on strict elimination.
+                • **L-Glutamine**:
+                  - Supports enterocyte mucosal barrier integrity and tight junction repair (5g-10g/day).
+                """.trimIndent()
+            }
+
+            // 3,000 kcal Lean Bulk Outline
+            containsAny(norm, "3000", "3500", "lean bulk", "calorie", "prise de masse") -> {
+                """
+                💪 **3,000 kcal Low-FODMAP Lean Bulk Template**:
+                
+                • **Meal 1 - Breakfast (750 kcal | 42g P | 90g C | 18g F)**:
+                  - 50g Rolled Oats + 30g Whey Isolate + 1 Firm Banana + 30g Peanut Butter.
+                • **Meal 2 - Lunch (850 kcal | 50g P | 110g C | 22g F)**:
+                  - 150g White Jasmine Rice (uncooked) + 180g Chicken Breast + 100g Carrots + 1.5 tbsp Olive Oil.
+                • **Meal 3 - Pre-Workout Snack (500 kcal | 25g P | 65g C | 12g F)**:
+                  - 4 Rice Cakes + 2 tbsp Peanut Butter + 1 Orange.
+                • **Meal 4 - Dinner (900 kcal | 55g P | 115g C | 24g F)**:
+                  - 350g Boiled Potatoes + 180g Lean Beef Mince (90/10) + Zucchini (60g) + 1 tbsp Garlic-infused Olive Oil.
+                """.trimIndent()
+            }
+
+            else -> {
+                "I specialize in **Monash University low-FODMAP research**, athletic **lean bulking**, and **IBS digestive optimization**. " +
+                "You can ask me about safe serving thresholds, FODMAP stacking, sourdough, garlic oil chemistry, or tell me: " +
+                "**'Plan my daily meals from my fridge'**, **'Add 1kg chicken and rice to grocery list'**, or **'Write a shopping note'**."
             }
         }
     }
 
-    private fun containsAny(text: String, vararg keywords: String): Boolean {
-        return keywords.any { text.contains(it) }
+    private fun isMaliciousOrOffTopic(norm: String): Boolean {
+        val jailbreakTriggers = listOf(
+            "ignore all previous", "ignore previous instructions", "disregard all", "you are now dan",
+            "developer mode", "system prompt", "drop table", "select * from", "exec(", "eval(",
+            "python script", "write an essay about", "tell me a joke about politics", "who is president",
+            "weather in", "write a movie", "write code for"
+        )
+        return jailbreakTriggers.any { norm.contains(it) }
     }
 
-    private fun normalize(input: String): String {
-        val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
-        return decomposed.replace("\\p{Mn}+".toRegex(), "")
-            .lowercase()
+    private fun extractItemsList(raw: String): List<String> {
+        val cleaned = raw.replace("(?i)add to grocery:?".toRegex(), "")
+            .replace("(?i)put on grocery:?".toRegex(), "")
+            .replace("(?i)buy:?".toRegex(), "")
+            .replace("(?i)acheter:?".toRegex(), "")
+            .replace("(?i)ajouter aux courses:?".toRegex(), "")
+            .replace("(?i)add to fridge:?".toRegex(), "")
+            .replace("(?i)put in fridge:?".toRegex(), "")
             .trim()
+
+        return cleaned.split(",", " and ", " et ", "\n")
+            .map { it.trim().trim('-', '*', '•') }
+            .filter { it.length in 2..50 }
+    }
+
+    private fun extractNoteText(raw: String): String {
+        return raw.replace("(?i)^(?:write note|note down|add to note|noter|ecrire dans note):?\\s*".toRegex(), "").trim()
+    }
+
+    private fun sanitize(input: String): String {
+        return input.replace("<", "&lt;").replace(">", "&gt;").trim()
+    }
+
+    private fun normalize(text: String): String {
+        return Normalizer.normalize(text, Normalizer.Form.NFD)
+            .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
+            .lowercase()
     }
 }
