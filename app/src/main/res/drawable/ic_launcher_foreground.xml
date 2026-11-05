@@ -4,7 +4,51 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Shield Outline / Gut Barrier Protection -->
+    <path
+        android:fillColor="#155D3B"
+        android:pathData="M54,18 C72,18 86,24 86,38 C86,64 54,88 54,88 C54,88 22,64 22,38 C22,24 36,18 54,18 Z" />
+
+    <!-- Inner Shield Accent -->
+    <path
+        android:fillColor="#0D4428"
+        android:pathData="M54,23 C68,23 80,28 80,39 C80,60 54,81 54,81 C54,81 28,60 28,39 C28,28 40,23 54,23 Z" />
+
+    <!-- Athletic Dumbbell Core Motif (Bulking / Strength) -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,24 L78,54 L54,84 L30,54 Z" />
+        android:pathData="M38,48 L44,48 L44,60 L38,60 Z
+                         M64,48 L70,48 L70,60 L64,60 Z
+                         M42,52 L66,52 L66,56 L42,56 Z" />
+
+    <!-- Central Wheat Leaf / Botanical Sprout (FODMAP Gut Health) -->
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M54,30 C58,36 60,42 54,48 C48,42 50,36 54,30 Z" />
+
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M50,37 C44,39 42,45 48,48 C51,45 52,41 50,37 Z" />
+
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M58,37 C64,39 66,45 60,48 C57,45 56,41 58,37 Z" />
+
+    <!-- Traffic Light Precision Accent Rings -->
+    <!-- Green Dot (Safe) -->
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M42,68 A4,4 0 1,1 42,76 A4,4 0 1,1 42,68 Z" />
+
+    <!-- Amber Dot (Moderate) -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M54,68 A4,4 0 1,1 54,76 A4,4 0 1,1 54,68 Z" />
+
+    <!-- Red Dot (Trigger Alert) -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M66,68 A4,4 0 1,1 66,76 A4,4 0 1,1 66,68 Z" />
+
 </vector>
