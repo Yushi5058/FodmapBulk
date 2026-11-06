@@ -17,7 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.sp
-import com.fodmapbulk.app.ui.assistant.AssistantScreen
+import com.fodmapbulk.app.ui.chat.AssistantScreen
 import com.fodmapbulk.app.ui.budget.BudgetScreen
 import com.fodmapbulk.app.ui.settings.SettingsScreen
 

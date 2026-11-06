@@ -10,6 +10,8 @@ import com.fodmapbulk.app.domain.engine.IngredientOcrParser
 import com.fodmapbulk.app.domain.engine.NutritionTableOcrParser
 import com.fodmapbulk.app.domain.model.AnalysisResult
 import com.fodmapbulk.app.domain.model.FodmapRisk
+import com.fodmapbulk.app.domain.ocr.LabelOcrAnalyzer
+import com.fodmapbulk.app.domain.ocr.OcrLabelAnalysis
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,12 +21,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ScannerUiState(
+    val scannerMode: Int = 0, // 0 = Barcode Mode, 1 = OCR Label Mode
     val isLoading: Boolean = false,
     val result: AnalysisResult? = null,
     val error: String? = null,
     val unknownBarcode: String? = null,
     val showAddDialog: Boolean = false,
-    // OCR fields
+    // OCR Label Analysis State
+    val ocrLabelAnalysis: OcrLabelAnalysis? = null,
+    val liveOcrInputText: String = "",
+    // Smart OCR fields for adding custom product
     val ocrIngredientsRaw: String = "",
     val ocrNutritionRaw: String = "",
     val ocrParsedCalories: Float = 0f,
@@ -39,8 +45,16 @@ class ScannerViewModel(private val repository: ProductScannerRepository) : ViewM
     private val _uiState = MutableStateFlow(ScannerUiState())
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
 
+    private val labelOcrAnalyzer = LabelOcrAnalyzer { analysis ->
+        _uiState.update { it.copy(ocrLabelAnalysis = analysis) }
+    }
+
     val localProducts: StateFlow<List<LocalProductEntity>> = repository.allLocalProducts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setScannerMode(mode: Int) {
+        _uiState.update { it.copy(scannerMode = mode, error = null) }
+    }
 
     fun onBarcodeScanned(barcode: String) {
         if (barcode.isBlank()) return
@@ -73,6 +87,20 @@ class ScannerViewModel(private val repository: ProductScannerRepository) : ViewM
                 }
             )
         }
+    }
+
+    fun analyzeOcrLabelText(text: String) {
+        _uiState.update { it.copy(liveOcrInputText = text) }
+        val analysis = labelOcrAnalyzer.analyzeText(text)
+        _uiState.update { it.copy(ocrLabelAnalysis = analysis) }
+    }
+
+    fun clearScanResult() {
+        _uiState.update { it.copy(result = null, error = null) }
+    }
+
+    fun clearOcrAnalysis() {
+        _uiState.update { it.copy(ocrLabelAnalysis = null, liveOcrInputText = "") }
     }
 
     fun selectLocalProduct(product: LocalProductEntity) {

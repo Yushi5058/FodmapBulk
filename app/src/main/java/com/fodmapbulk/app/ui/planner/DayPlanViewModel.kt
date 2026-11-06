@@ -3,11 +3,13 @@ package com.fodmapbulk.app.ui.planner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.fodmapbulk.app.FodmapBulkApp
 import com.fodmapbulk.app.data.local.DayPlanDao
 import com.fodmapbulk.app.data.local.DayPlanMealEntity
 import com.fodmapbulk.app.data.local.FridgeItemEntity
 import com.fodmapbulk.app.data.local.UserSettingsDao
 import com.fodmapbulk.app.data.local.UserSettingsEntity
+import com.fodmapbulk.app.data.repository.MealPlanRepository
 import com.fodmapbulk.app.domain.model.FodmapRisk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,7 +41,8 @@ data class DayPlanUiState(
 
 class DayPlanViewModel(
     private val dao: DayPlanDao,
-    private val settingsDao: UserSettingsDao
+    private val settingsDao: UserSettingsDao,
+    private val mealPlanRepository: MealPlanRepository = FodmapBulkApp.container.mealPlanRepository
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(DayPlanUiState())
     val uiState: StateFlow<DayPlanUiState> = _uiState.asStateFlow()
@@ -132,7 +135,7 @@ class DayPlanViewModel(
         risk: FodmapRisk = FodmapRisk.GREEN
     ) {
         viewModelScope.launch {
-            dao.insertMeal(
+            mealPlanRepository.insertMeal(
                 DayPlanMealEntity(
                     date = _uiState.value.selectedDate,
                     mealType = mealType,
@@ -152,13 +155,13 @@ class DayPlanViewModel(
 
     fun deleteMeal(meal: DayPlanMealEntity) {
         viewModelScope.launch {
-            dao.deleteMeal(meal)
+            mealPlanRepository.deleteMeal(meal)
         }
     }
 
     fun clearMealsToday() {
         viewModelScope.launch {
-            dao.clearMealsForDate(_uiState.value.selectedDate)
+            mealPlanRepository.clearMealsForDate(_uiState.value.selectedDate)
         }
     }
 
@@ -180,7 +183,7 @@ class DayPlanViewModel(
         }
 
         viewModelScope.launch {
-            dao.clearMealsForDate(date)
+            mealPlanRepository.clearMealsForDate(date)
 
             val targetCalories = userSettings.getEffectiveTargetCalories()
             val numMeals = userSettings.numberOfMeals.coerceIn(3, 6)
@@ -236,7 +239,7 @@ class DayPlanViewModel(
                             "Fridge Meal: ${available.take(2).joinToString(" + ") { it.name }}"
                         }
 
-                        dao.insertMeal(
+                        mealPlanRepository.insertMeal(
                             DayPlanMealEntity(
                                 date = date,
                                 mealType = mealType,
@@ -269,7 +272,7 @@ class DayPlanViewModel(
                             "Fridge Meal: ${available.take(2).joinToString(" + ") { it.name }}"
                         }
 
-                        dao.insertMeal(
+                        mealPlanRepository.insertMeal(
                             DayPlanMealEntity(
                                 date = date,
                                 mealType = mealType,
@@ -298,7 +301,7 @@ class DayPlanViewModel(
                             "Fridge Snack: ${available.first().name}"
                         }
 
-                        dao.insertMeal(
+                        mealPlanRepository.insertMeal(
                             DayPlanMealEntity(
                                 date = date,
                                 mealType = mealType,
@@ -330,13 +333,14 @@ class DayPlanViewModel(
     }
 
     class Factory(
-        private val dao: DayPlanDao,
-        private val settingsDao: UserSettingsDao
+        private val dao: DayPlanDao = FodmapBulkApp.container.database.dayPlanDao(),
+        private val settingsDao: UserSettingsDao = FodmapBulkApp.container.database.userSettingsDao(),
+        private val mealPlanRepository: MealPlanRepository = FodmapBulkApp.container.mealPlanRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(DayPlanViewModel::class.java)) {
-                return DayPlanViewModel(dao, settingsDao) as T
+                return DayPlanViewModel(dao, settingsDao, mealPlanRepository) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
