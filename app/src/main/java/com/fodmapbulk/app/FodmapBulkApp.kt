@@ -29,7 +29,7 @@ class AppContainer(context: android.content.Context) {
     val database = AppDatabase.getDatabase(context)
     val foodRepository = FoodRepository(database.foodDao())
     val mealPlanRepository = com.fodmapbulk.app.data.repository.MealPlanRepository(database.dayPlanDao(), database.mealLogDao())
-    val groceryRepository = com.fodmapbulk.app.data.repository.GroceryRepository(database.groceryDao())
+    val groceryRepository = com.fodmapbulk.app.data.repository.GroceryRepository(database.groceryDao(), database.dayPlanDao())
     val openFoodFactsApi = NetworkModule.provideApi()
     val scannerRepository = ProductScannerRepository(openFoodFactsApi, FodmapRuleEngine, database.localProductDao())
     val groceryDao = database.groceryDao()
@@ -37,4 +37,5 @@ class AppContainer(context: android.content.Context) {
     val mealLogDao = database.mealLogDao()
     val budgetDao = database.budgetDao()
     val userSettingsDao = database.userSettingsDao()
+    val openFitnessPalRepository = com.fodmapbulk.app.data.repository.OpenFitnessPalRepository(null, database.localProductDao(), database.foodDao())
 }

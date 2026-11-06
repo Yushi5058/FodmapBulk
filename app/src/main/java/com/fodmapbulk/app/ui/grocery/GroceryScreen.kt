@@ -1,6 +1,5 @@
 package com.fodmapbulk.app.ui.grocery
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +25,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Kitchen
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -34,10 +35,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,7 +55,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -66,7 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fodmapbulk.app.FodmapBulkApp
+import com.fodmapbulk.app.data.local.FridgeItemEntity
 import com.fodmapbulk.app.data.local.GroceryItemEntity
+import com.fodmapbulk.app.domain.engine.FodmapClassifier
 import com.fodmapbulk.app.domain.model.FodmapRisk
 import com.fodmapbulk.app.ui.components.SimpleMarkdownView
 import com.fodmapbulk.app.ui.theme.FodmapAmber
@@ -79,13 +77,16 @@ fun GroceryScreen(
         factory = GroceryViewModel.Factory(
             groceryRepository = FodmapBulkApp.container.groceryRepository,
             mealPlanRepository = FodmapBulkApp.container.mealPlanRepository,
-            dao = FodmapBulkApp.container.groceryDao
+            dayPlanDao = FodmapBulkApp.container.dayPlanDao,
+            groceryDao = FodmapBulkApp.container.groceryDao,
+            foodDao = FodmapBulkApp.container.database.foodDao()
         )
     )
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val items by viewModel.items.collectAsState()
     val groupedItems by viewModel.groupedItems.collectAsState()
+    val fridgeItems by viewModel.fridgeItems.collectAsState()
     val note by viewModel.note.collectAsState()
 
     var noteEditorText by remember(note?.markdownContent) {
@@ -95,8 +96,12 @@ fun GroceryScreen(
     Scaffold(
         floatingActionButton = {
             if (uiState.selectedTab == 0) {
-                FloatingActionButton(onClick = viewModel::openAddItemDialog) {
+                FloatingActionButton(onClick = viewModel::openAddGroceryDialog) {
                     Icon(Icons.Default.Add, contentDescription = "Add Grocery Item")
+                }
+            } else if (uiState.selectedTab == 1) {
+                FloatingActionButton(onClick = viewModel::openAddFridgeDialog) {
+                    Icon(Icons.Default.Add, contentDescription = "Add Fridge Item")
                 }
             }
         }
@@ -106,33 +111,77 @@ fun GroceryScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            // Three Tabs: Grocery Checklist | Fridge Inventory | Notes
             TabRow(selectedTabIndex = uiState.selectedTab) {
                 Tab(
                     selected = uiState.selectedTab == 0,
                     onClick = { viewModel.selectTab(0) },
-                    text = { Text("Checklist (${items.size})", fontWeight = FontWeight.SemiBold) }
+                    icon = { Icon(Icons.Default.ShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    text = { Text("Grocery (${items.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                 )
                 Tab(
                     selected = uiState.selectedTab == 1,
                     onClick = { viewModel.selectTab(1) },
-                    text = { Text("Markdown Notes", fontWeight = FontWeight.SemiBold) }
+                    icon = { Icon(Icons.Default.Kitchen, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    text = { Text("Fridge (${fridgeItems.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+                )
+                Tab(
+                    selected = uiState.selectedTab == 2,
+                    onClick = { viewModel.selectTab(2) },
+                    icon = { Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    text = { Text("Notes", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                 )
             }
 
-            if (uiState.selectedTab == 0) {
-                GroceryChecklistTab(
+            // Notification Banner
+            uiState.notificationMessage?.let { msg ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (msg.contains("Fridge", ignoreCase = true) || msg.startsWith("✓"))
+                            FodmapGreen.copy(alpha = 0.15f)
+                        else
+                            MaterialTheme.colorScheme.tertiaryContainer
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = viewModel::dismissNotification, modifier = Modifier.size(20.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+
+            when (uiState.selectedTab) {
+                0 -> GroceryChecklistTab(
                     items = items,
                     groupedItems = groupedItems,
                     isGenerating = uiState.isGenerating,
-                    generateMessage = uiState.generateMessage,
-                    onDismissMessage = viewModel::dismissMessage,
                     onGenerateFromTomorrow = viewModel::generateFromTomorrowPlan,
                     onToggleBought = viewModel::toggleBought,
-                    onDeleteItem = viewModel::deleteItem,
-                    onClearBought = viewModel::clearBought
+                    onDeleteItem = viewModel::deleteGroceryItem,
+                    onClearBought = viewModel::clearBoughtGroceries
                 )
-            } else {
-                GroceryMarkdownTab(
+                1 -> FridgeInventoryTab(
+                    fridgeItems = fridgeItems,
+                    onDeleteItem = viewModel::deleteFridgeItem,
+                    onUpdateQuantity = viewModel::updateFridgeItemQuantity
+                )
+                2 -> GroceryMarkdownTab(
                     markdownContent = note?.markdownContent.orEmpty(),
                     isEditing = uiState.isEditingNote,
                     editorText = noteEditorText,
@@ -144,10 +193,17 @@ fun GroceryScreen(
         }
     }
 
-    if (uiState.showAddItemDialog) {
-        AddGroceryItemDialog(
-            onDismiss = viewModel::closeAddItemDialog,
-            onAdd = viewModel::addItem
+    if (uiState.showAddGroceryDialog) {
+        AutoFodmapAddGroceryDialog(
+            onDismiss = viewModel::closeAddGroceryDialog,
+            onAdd = viewModel::addGroceryItem
+        )
+    }
+
+    if (uiState.showAddFridgeDialog) {
+        AutoFodmapAddFridgeDialog(
+            onDismiss = viewModel::closeAddFridgeDialog,
+            onAdd = viewModel::addFridgeItem
         )
     }
 }
@@ -157,8 +213,6 @@ private fun GroceryChecklistTab(
     items: List<GroceryItemEntity>,
     groupedItems: Map<String, List<GroceryItemEntity>>,
     isGenerating: Boolean,
-    generateMessage: String?,
-    onDismissMessage: () -> Unit,
     onGenerateFromTomorrow: () -> Unit,
     onToggleBought: (GroceryItemEntity) -> Unit,
     onDeleteItem: (GroceryItemEntity) -> Unit,
@@ -171,9 +225,8 @@ private fun GroceryChecklistTab(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Generation & Summary Banner
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -187,9 +240,15 @@ private fun GroceryChecklistTab(
                     ) {
                         Column {
                             Text(
-                                text = "Shopping Progress: $boughtCount / ${items.size} items",
+                                text = "Shopping: $boughtCount / ${items.size} bought",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "⚡ Checking off an item automatically transfers it to your Fridge!",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
                             )
                             if (totalEstimatedPrice > 0) {
                                 Text(
@@ -213,54 +272,16 @@ private fun GroceryChecklistTab(
                     Button(
                         onClick = onGenerateFromTomorrow,
                         enabled = !isGenerating,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         if (isGenerating) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp
-                            )
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Aggregating Tomorrow's Plan...")
                         } else {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Generate from Tomorrow's Plan", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Notification Banner
-        if (generateMessage != null) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (generateMessage.startsWith("✅"))
-                            FodmapGreen.copy(alpha = 0.15f)
-                        else
-                            MaterialTheme.colorScheme.tertiaryContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = generateMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = onDismissMessage, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -278,14 +299,13 @@ private fun GroceryChecklistTab(
                     Text("Your grocery list is empty.", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "Tap 'Generate from Tomorrow's Plan' or the + button below to add low-FODMAP bulking items.",
+                        "Tap 'Generate from Tomorrow's Plan' or the + button below to add low-FODMAP items.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         } else {
-            // Grouped Category Sections
             groupedItems.forEach { (category, categoryItems) ->
                 item(key = "header_$category") {
                     CategoryHeader(category = category, count = categoryItems.size)
@@ -298,6 +318,68 @@ private fun GroceryChecklistTab(
                         onDelete = { onDeleteItem(item) }
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FridgeInventoryTab(
+    fridgeItems: List<FridgeItemEntity>,
+    onDeleteItem: (FridgeItemEntity) -> Unit,
+    onUpdateQuantity: (FridgeItemEntity, Int) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "❄️ Fridge Inventory (${fridgeItems.size} items)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        text = "These ingredients are currently available in your kitchen. The AI Coach constructs daily meal plans strictly from this inventory!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        }
+
+        if (fridgeItems.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("Your Fridge is empty.", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Check off items in your Grocery List or tap the + button to add what you have.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            items(fridgeItems, key = { it.id }) { item ->
+                FridgeItemRow(
+                    item = item,
+                    onDelete = { onDeleteItem(item) },
+                    onUpdateQuantity = { newGrams -> onUpdateQuantity(item, newGrams) }
+                )
             }
         }
     }
@@ -429,6 +511,72 @@ private fun GroceryItemRow(
 }
 
 @Composable
+private fun FridgeItemRow(
+    item: FridgeItemEntity,
+    onDelete: () -> Unit,
+    onUpdateQuantity: (Int) -> Unit
+) {
+    val riskColor = when (item.risk) {
+        FodmapRisk.GREEN -> FodmapGreen
+        FodmapRisk.AMBER -> FodmapAmber
+        FodmapRisk.RED -> FodmapRed
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "${item.quantityGrams}g • ${item.category}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                item.notes?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Surface(
+                color = riskColor.copy(alpha = 0.15f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) {
+                Text(
+                    text = item.risk.name,
+                    color = riskColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                )
+            }
+
+            IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "Delete",
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun GroceryMarkdownTab(
     markdownContent: String,
     isEditing: Boolean,
@@ -520,37 +668,38 @@ private fun GroceryMarkdownTab(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Add Grocery Item dialog WITH AUTOMATIC FODMAP DETERMINATION!
+ * No manual Green/Amber/Red choice: FODMAP level is automatically resolved.
+ */
 @Composable
-private fun AddGroceryItemDialog(
+private fun AutoFodmapAddGroceryDialog(
     onDismiss: () -> Unit,
-    onAdd: (name: String, quantity: String, category: String, price: Double?, risk: FodmapRisk) -> Unit
+    onAdd: (name: String, quantity: String, price: Double?) -> Unit
 ) {
-    val categories = listOf(
-        "Butcher / Meat & Protein",
-        "Produce (Vegetables & Fruits)",
-        "Dry Goods & Grains",
-        "Roaster / Nuts, Seeds & Oils",
-        "Dairy & Hard Cheeses",
-        "General"
-    )
-
     var name by remember { mutableStateOf("") }
     var quantity by remember { mutableStateOf("100g") }
-    var selectedCategory by remember { mutableStateOf(categories[0]) }
-    var categoryExpanded by remember { mutableStateOf(false) }
     var priceText by remember { mutableStateOf("") }
-    var selectedRisk by remember { mutableStateOf(FodmapRisk.GREEN) }
+
+    val previewClassification = remember(name) {
+        FodmapClassifier.classify(name)
+    }
+
+    val riskColor = when (previewClassification.risk) {
+        FodmapRisk.GREEN -> FodmapGreen
+        FodmapRisk.AMBER -> FodmapAmber
+        FodmapRisk.RED -> FodmapRed
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Low-FODMAP Item", fontWeight = FontWeight.Bold) },
+        title = { Text("Add Grocery Item", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Item Name (e.g. Chicken Breast)") },
+                    label = { Text("Item Name (e.g. Chicken, Oats, Bananas)") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -558,40 +707,10 @@ private fun AddGroceryItemDialog(
                 OutlinedTextField(
                     value = quantity,
                     onValueChange = { quantity = it },
-                    label = { Text("Quantity (e.g. 500g, 2 cans)") },
+                    label = { Text("Quantity (e.g. 500g, 1kg, 2 cans)") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
-
-                ExposedDropdownMenuBox(
-                    expanded = categoryExpanded,
-                    onExpandedChange = { categoryExpanded = it }
-                ) {
-                    OutlinedTextField(
-                        value = selectedCategory,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Category") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = categoryExpanded,
-                        onDismissRequest = { categoryExpanded = false }
-                    ) {
-                        categories.forEach { cat ->
-                            DropdownMenuItem(
-                                text = { Text(cat) },
-                                onClick = {
-                                    selectedCategory = cat
-                                    categoryExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
 
                 OutlinedTextField(
                     value = priceText,
@@ -601,28 +720,23 @@ private fun AddGroceryItemDialog(
                     singleLine = true
                 )
 
-                Text("FODMAP Risk Level:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FodmapRisk.entries.forEach { risk ->
-                        val isSelected = selectedRisk == risk
-                        val chipColor = when (risk) {
-                            FodmapRisk.GREEN -> FodmapGreen
-                            FodmapRisk.AMBER -> FodmapAmber
-                            FodmapRisk.RED -> FodmapRed
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (isSelected) chipColor else chipColor.copy(alpha = 0.15f),
-                            modifier = Modifier
-                                .clickable { selectedRisk = risk }
-                                .clip(RoundedCornerShape(16.dp))
-                        ) {
+                if (name.isNotBlank()) {
+                    Surface(
+                        color = riskColor.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = risk.name,
-                                color = if (isSelected) Color.White else chipColor,
+                                text = "⚡ Auto-Assigned FODMAP: ${previewClassification.risk.name}",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                color = riskColor,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = previewClassification.clinicalReason,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp
                             )
                         }
                     }
@@ -634,12 +748,108 @@ private fun AddGroceryItemDialog(
                 onClick = {
                     if (name.isNotBlank()) {
                         val price = priceText.toDoubleOrNull()
-                        onAdd(name, quantity, selectedCategory, price, selectedRisk)
+                        onAdd(name, quantity, price)
                     }
                 },
                 enabled = name.isNotBlank()
             ) {
-                Text("Add to List")
+                Text("Add to Grocery List")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+/**
+ * Add Fridge Item dialog WITH AUTOMATIC FODMAP DETERMINATION!
+ * No manual Green/Amber/Red choice: FODMAP level is automatically resolved.
+ */
+@Composable
+private fun AutoFodmapAddFridgeDialog(
+    onDismiss: () -> Unit,
+    onAdd: (name: String, grams: Int, notes: String?) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var gramsText by remember { mutableStateOf("250") }
+    var notes by remember { mutableStateOf("") }
+
+    val previewClassification = remember(name) {
+        FodmapClassifier.classify(name)
+    }
+
+    val riskColor = when (previewClassification.risk) {
+        FodmapRisk.GREEN -> FodmapGreen
+        FodmapRisk.AMBER -> FodmapAmber
+        FodmapRisk.RED -> FodmapRed
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Item to Fridge", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Item Name (e.g. Eggs, Peanut Butter, Rice)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                OutlinedTextField(
+                    value = gramsText,
+                    onValueChange = { gramsText = it },
+                    label = { Text("Quantity in Grams (e.g. 300)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (optional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                if (name.isNotBlank()) {
+                    Surface(
+                        color = riskColor.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "⚡ Auto-Assigned FODMAP: ${previewClassification.risk.name}",
+                                fontWeight = FontWeight.Bold,
+                                color = riskColor,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = previewClassification.clinicalReason,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (name.isNotBlank()) {
+                        val grams = gramsText.toIntOrNull() ?: 200
+                        onAdd(name, grams, notes.ifBlank { null })
+                    }
+                },
+                enabled = name.isNotBlank()
+            ) {
+                Text("Add to Fridge")
             }
         },
         dismissButton = {

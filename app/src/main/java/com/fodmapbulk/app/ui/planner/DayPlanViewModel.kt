@@ -30,6 +30,9 @@ data class DayPlanUiState(
     val selectedDate: String = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()),
     val showAddMealDialog: Boolean = false,
     val showAddFridgeDialog: Boolean = false,
+    val editingMeal: DayPlanMealEntity? = null,
+    val isMealReminderActive: Boolean = true,
+    val activeCycleDay: Int = 1, // 1, 2, or 3 of 3-Day Cycle
     val planGenerationMessage: String? = null,
     // Habits
     val habitWater: Boolean = false,
@@ -66,6 +69,43 @@ class DayPlanViewModel(
 
     fun openAddMealDialog() = _uiState.update { it.copy(showAddMealDialog = true) }
     fun closeAddMealDialog() = _uiState.update { it.copy(showAddMealDialog = false) }
+
+    fun openEditMealDialog(meal: DayPlanMealEntity) = _uiState.update { it.copy(editingMeal = meal) }
+    fun closeEditMealDialog() = _uiState.update { it.copy(editingMeal = null) }
+
+    fun updateMeal(meal: DayPlanMealEntity, newGrams: Int, newCalories: Float, newProtein: Float, newCarbs: Float, newFat: Float) {
+        viewModelScope.launch {
+            val updated = meal.copy(
+                grams = newGrams,
+                calories = newCalories,
+                protein = newProtein,
+                carbs = newCarbs,
+                fat = newFat
+            )
+            mealPlanRepository.insertMeal(updated)
+            _uiState.update { it.copy(editingMeal = null) }
+        }
+    }
+
+    fun toggleMealReminder() {
+        _uiState.update {
+            val next = !it.isMealReminderActive
+            it.copy(
+                isMealReminderActive = next,
+                planGenerationMessage = if (next) "⏰ 4-Hour Meal Reminders Active (08:00, 12:00, 16:00, 20:00) for 3-Day Cycle" else "Reminders disabled"
+            )
+        }
+    }
+
+    fun selectCycleDay(day: Int) {
+        val currentDay = _uiState.value.activeCycleDay
+        _uiState.update { it.copy(activeCycleDay = day) }
+        changeDate(day - currentDay)
+    }
+
+    fun dismissMessage() {
+        _uiState.update { it.copy(planGenerationMessage = null) }
+    }
 
     fun openAddFridgeDialog() = _uiState.update { it.copy(showAddFridgeDialog = true) }
     fun closeAddFridgeDialog() = _uiState.update { it.copy(showAddFridgeDialog = false) }

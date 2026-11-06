@@ -13,19 +13,31 @@ class FodmapRuleEngineTest {
     fun testDetectsRedFlagsInEnglishAndFrench() {
         val garlicResult = FodmapRuleEngine.analyzePackaged("Tomatoes, garlic, olive oil, basil")
         assertEquals(FodmapRisk.RED, garlicResult.risk)
-        assertTrue(garlicResult.flaggedTriggers.contains("Garlic (Ail)"))
+        assertTrue(garlicResult.flaggedTriggers.any { it.startsWith("Garlic") })
 
         val ailResult = FodmapRuleEngine.analyzePackaged("Tomates, ail en poudre, huile d'olive")
         assertEquals(FodmapRisk.RED, ailResult.risk)
-        assertTrue(ailResult.flaggedTriggers.contains("Garlic (Ail)"))
+        assertTrue(ailResult.flaggedTriggers.any { it.startsWith("Garlic") })
 
         val onionResult = FodmapRuleEngine.analyzePackaged("Water, oignon, sel")
         assertEquals(FodmapRisk.RED, onionResult.risk)
-        assertTrue(onionResult.flaggedTriggers.contains("Onion (Oignon)"))
+        assertTrue(onionResult.flaggedTriggers.any { it.startsWith("Onion") })
 
         val shallotResult = FodmapRuleEngine.analyzePackaged("Sauce aux échalotes")
         assertEquals(FodmapRisk.RED, shallotResult.risk)
-        assertTrue(shallotResult.flaggedTriggers.contains("Shallot (Echalote)"))
+        assertTrue(shallotResult.flaggedTriggers.any { it.startsWith("Shallot") })
+    }
+
+    @Test
+    fun testDetectsRedFlagsInGermanAndSpanish() {
+        val knoblauchResult = FodmapRuleEngine.analyzePackaged("Tomaten, Knoblauchpulver, Olivenöl")
+        assertEquals(FodmapRisk.RED, knoblauchResult.risk)
+        assertTrue(knoblauchResult.flaggedTriggers.any { it.startsWith("Garlic") })
+
+        val ajoResult = FodmapRuleEngine.analyzePackaged("Tomate frito, ajo, cebolla picada")
+        assertEquals(FodmapRisk.RED, ajoResult.risk)
+        assertTrue(ajoResult.flaggedTriggers.any { it.startsWith("Garlic") })
+        assertTrue(ajoResult.flaggedTriggers.any { it.startsWith("Onion") })
     }
 
     @Test
@@ -44,11 +56,11 @@ class FodmapRuleEngineTest {
     fun testCautionPortionDependentIngredients() {
         val wheat = FodmapRuleEngine.analyzePackaged("Farine de blé, eau, sel, levure")
         assertEquals(FodmapRisk.AMBER, wheat.risk)
-        assertTrue(wheat.flaggedTriggers.contains("Wheat flour (Farine de ble)"))
+        assertTrue(wheat.flaggedTriggers.any { it.startsWith("Wheat flour") })
 
         val almonds = FodmapRuleEngine.analyzePackaged("Roasted almonds and sea salt")
         assertEquals(FodmapRisk.AMBER, almonds.risk)
-        assertTrue(almonds.flaggedTriggers.contains("Almonds (Amandes)"))
+        assertTrue(almonds.flaggedTriggers.any { it.startsWith("Almonds") })
     }
 
     @Test

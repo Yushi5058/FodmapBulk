@@ -14,6 +14,9 @@ interface LocalProductDao {
     @Query("SELECT * FROM local_products WHERE productName LIKE '%' || :query || '%' OR IFNULL(brand,'') LIKE '%' || :query || '%' ORDER BY productName ASC")
     fun searchProducts(query: String): Flow<List<LocalProductEntity>>
 
+    @Query("SELECT * FROM local_products WHERE productName LIKE '%' || :query || '%' OR IFNULL(brand,'') LIKE '%' || :query || '%' ORDER BY productName ASC")
+    suspend fun searchDirect(query: String): List<LocalProductEntity>
+
     @Query("SELECT * FROM local_products ORDER BY productName ASC")
     fun getAllProducts(): Flow<List<LocalProductEntity>>
 

@@ -26,7 +26,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Kitchen
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
+import com.fodmapbulk.app.domain.engine.FodmapClassifier
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -115,7 +120,7 @@ fun DayPlanScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp))
             ) {
-                Icon(Icons.Default.Today, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Restaurant, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = state.selectedDate,
@@ -163,8 +168,13 @@ fun DayPlanScreen(
                 meals = meals,
                 fridgeCount = fridgeItems.size,
                 statusMessage = state.planGenerationMessage,
+                isMealReminderActive = state.isMealReminderActive,
+                activeCycleDay = state.activeCycleDay,
+                onToggleMealReminder = viewModel::toggleMealReminder,
+                onSelectCycleDay = viewModel::selectCycleDay,
                 onGenerateFromFridge = viewModel::generatePlanFromFridge,
                 onAddMealClick = viewModel::openAddMealDialog,
+                onEditMeal = viewModel::openEditMealDialog,
                 onDeleteMeal = viewModel::deleteMeal,
                 onClearToday = viewModel::clearMealsToday
             )
@@ -176,6 +186,16 @@ fun DayPlanScreen(
             2 -> HabitsContent(
                 state = state,
                 onToggleHabit = viewModel::toggleHabit
+            )
+        }
+
+        state.editingMeal?.let { mealToEdit ->
+            EditMealDialog(
+                meal = mealToEdit,
+                onDismiss = viewModel::closeEditMealDialog,
+                onSave = { g, c, p, cb, f ->
+                    viewModel.updateMeal(mealToEdit, g, c, p, cb, f)
+                }
             )
         }
     }
@@ -215,8 +235,13 @@ private fun TrackerAndMealsContent(
     meals: List<DayPlanMealEntity>,
     fridgeCount: Int,
     statusMessage: String?,
+    isMealReminderActive: Boolean,
+    activeCycleDay: Int,
+    onToggleMealReminder: () -> Unit,
+    onSelectCycleDay: (Int) -> Unit,
     onGenerateFromFridge: () -> Unit,
     onAddMealClick: () -> Unit,
+    onEditMeal: (DayPlanMealEntity) -> Unit,
     onDeleteMeal: (DayPlanMealEntity) -> Unit,
     onClearToday: () -> Unit
 ) {
@@ -226,6 +251,65 @@ private fun TrackerAndMealsContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 3-Day Cycle Selector Bar
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("3-Day Plan:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                listOf(1 to "Day 1", 2 to "Day 2", 3 to "Day 3").forEach { (day, label) ->
+                    FilterChip(
+                        selected = activeCycleDay == day,
+                        onClick = { onSelectCycleDay(day) },
+                        label = { Text(label, fontSize = 11.sp, fontWeight = if (activeCycleDay == day) FontWeight.Bold else FontWeight.Normal) }
+                    )
+                }
+            }
+        }
+
+        // 4-Hour Reminder Card
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            if (isMealReminderActive) Icons.Default.NotificationsActive else Icons.Default.Notifications,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "4-Hour Meal Reminders",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Alerts every 4 hrs (08:00, 12:00, 16:00, 20:00) for 3-day plan",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = isMealReminderActive,
+                        onCheckedChange = { onToggleMealReminder() }
+                    )
+                }
+            }
+        }
         // Macro & Calorie Summary Card (MacroFactor / Cronometer Inspired)
         item {
             Card(
@@ -466,7 +550,11 @@ private fun TrackerAndMealsContent(
                             }
 
                             typeMeals.forEach { meal ->
-                                MealRowItem(meal = meal, onDelete = { onDeleteMeal(meal) })
+                                MealRowItem(
+                                    meal = meal,
+                                    onEdit = { onEditMeal(meal) },
+                                    onDelete = { onDeleteMeal(meal) }
+                                )
                             }
                         }
                     }
@@ -516,6 +604,7 @@ private fun MacroProgressBar(
 @Composable
 private fun MealRowItem(
     meal: DayPlanMealEntity,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val riskColor = when (meal.risk) {
@@ -553,10 +642,93 @@ private fun MealRowItem(
             }
         }
 
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+        Row {
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+            }
         }
     }
+}
+
+@Composable
+private fun EditMealDialog(
+    meal: DayPlanMealEntity,
+    onDismiss: () -> Unit,
+    onSave: (grams: Int, calories: Float, protein: Float, carbs: Float, fat: Float) -> Unit
+) {
+    var gramsText by remember { mutableStateOf(meal.grams.toString()) }
+    var caloriesText by remember { mutableStateOf(meal.calories.toInt().toString()) }
+    var proteinText by remember { mutableStateOf(meal.protein.toInt().toString()) }
+    var carbsText by remember { mutableStateOf(meal.carbs.toInt().toString()) }
+    var fatText by remember { mutableStateOf(meal.fat.toInt().toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit ${meal.foodName}", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Meal: ${meal.mealType}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = gramsText,
+                        onValueChange = { gramsText = it },
+                        label = { Text("Grams") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = caloriesText,
+                        onValueChange = { caloriesText = it },
+                        label = { Text("Kcal") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = proteinText,
+                        onValueChange = { proteinText = it },
+                        label = { Text("Protein (g)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = carbsText,
+                        onValueChange = { carbsText = it },
+                        label = { Text("Carbs (g)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = fatText,
+                        onValueChange = { fatText = it },
+                        label = { Text("Fat (g)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val g = gramsText.toIntOrNull() ?: meal.grams
+                    val c = caloriesText.toFloatOrNull() ?: meal.calories
+                    val p = proteinText.toFloatOrNull() ?: meal.protein
+                    val cb = carbsText.toFloatOrNull() ?: meal.carbs
+                    val f = fatText.toFloatOrNull() ?: meal.fat
+                    onSave(g, c, p, cb, f)
+                }
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable
@@ -892,7 +1064,8 @@ private fun AddMealDialog(
                         val p = proteinText.toFloatOrNull() ?: 0f
                         val cb = carbsText.toFloatOrNull() ?: 0f
                         val f = fatText.toFloatOrNull() ?: 0f
-                        onAdd(mealType, foodName.trim(), g, c, p, cb, f, FodmapRisk.GREEN)
+                        val autoRisk = FodmapClassifier.classify(foodName.trim()).risk
+                        onAdd(mealType, foodName.trim(), g, c, p, cb, f, autoRisk)
                     }
                 },
                 enabled = foodName.isNotBlank()
@@ -952,7 +1125,8 @@ private fun AddFridgeItemDialog(
                 onClick = {
                     if (name.isNotBlank()) {
                         val g = gramsText.toIntOrNull() ?: 100
-                        onAdd(name.trim(), g, category.trim(), FodmapRisk.GREEN, notes.trim().ifBlank { null })
+                        val autoRisk = FodmapClassifier.classify(name.trim()).risk
+                        onAdd(name.trim(), g, category.trim(), autoRisk, notes.trim().ifBlank { null })
                     }
                 },
                 enabled = name.isNotBlank()

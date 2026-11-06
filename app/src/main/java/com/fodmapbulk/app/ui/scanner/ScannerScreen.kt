@@ -6,7 +6,6 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -28,14 +27,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
@@ -47,6 +46,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -56,8 +56,6 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,6 +84,7 @@ import com.fodmapbulk.app.domain.engine.NutritionTableOcrParser
 import com.fodmapbulk.app.domain.model.AnalysisResult
 import com.fodmapbulk.app.domain.model.FodmapRisk
 import com.fodmapbulk.app.domain.ocr.OcrLabelAnalysis
+import com.fodmapbulk.app.ui.lookup.LookupScreen
 import com.fodmapbulk.app.ui.theme.FodmapAmber
 import com.fodmapbulk.app.ui.theme.FodmapGreen
 import com.fodmapbulk.app.ui.theme.FodmapRed
@@ -102,24 +101,54 @@ fun ScannerScreen(
     val localProducts by viewModel.localProducts.collectAsState()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Mode Selector: Barcode Mode vs OCR Label Mode
+        // Consolidated 3-Tab Navigator: Foods Database | Barcode Scanner | Smart Camera OCR
         TabRow(selectedTabIndex = state.scannerMode) {
             Tab(
                 selected = state.scannerMode == 0,
                 onClick = { viewModel.setScannerMode(0) },
-                icon = { Icon(Icons.Default.QrCodeScanner, contentDescription = null) },
-                text = { Text("Barcode Scanner", fontWeight = FontWeight.SemiBold) }
+                icon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                text = { Text("Foods & Scale", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
             )
             Tab(
                 selected = state.scannerMode == 1,
                 onClick = { viewModel.setScannerMode(1) },
-                icon = { Icon(Icons.Default.DocumentScanner, contentDescription = null) },
-                text = { Text("Camera OCR Label", fontWeight = FontWeight.SemiBold) }
+                icon = { Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                text = { Text("Barcode", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+            )
+            Tab(
+                selected = state.scannerMode == 2,
+                onClick = { viewModel.setScannerMode(2) },
+                icon = { Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                text = { Text("Camera OCR", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
             )
         }
 
-        if (state.scannerMode == 0) {
-            BarcodeScannerModeView(
+        // Notification Banner
+        state.notificationMessage?.let { msg ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                colors = CardDefaults.cardColors(containerColor = FodmapGreen.copy(alpha = 0.15f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text = msg, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = viewModel::dismissNotification, modifier = Modifier.size(20.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+        }
+
+        when (state.scannerMode) {
+            0 -> LookupScreen()
+            1 -> BarcodeScannerModeView(
                 state = state,
                 localProducts = localProducts,
                 onBarcodeScanned = viewModel::onBarcodeScanned,
@@ -127,15 +156,16 @@ fun ScannerScreen(
                 onOpenAddDialog = viewModel::openAddProductDialog,
                 onClearResult = viewModel::clearScanResult
             )
-        } else {
-            OcrLabelScannerModeView(
+            2 -> OcrLabelScannerModeView(
                 state = state,
                 onAnalyzeText = viewModel::analyzeOcrLabelText,
-                onOpenAddProduct = { text ->
+                onAutoAddProduct = { name, text, risk, cals, prot, carbs, fat ->
+                    viewModel.autoSaveOcrProduct(name, text, risk, cals, prot, carbs, fat)
+                },
+                onOpenManualAdd = { text ->
                     viewModel.openAddProductDialog()
                     viewModel.onIngredientsOcrTextExtracted(text)
-                },
-                onClearAnalysis = viewModel::clearOcrAnalysis
+                }
             )
         }
     }
@@ -187,7 +217,7 @@ private fun BarcodeScannerModeView(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Queries Open Food Facts v2 with header 'User-Agent: FodmapBulkApp - Android - Version 1.0'. Compatible with Huawei Nova 11i and portrait/auto-rotate.",
+                        text = "Queries local Moroccan catalog first, then Open Food Facts v2 with 'User-Agent: FodmapBulkApp - Android - Version 1.0'. Compatible with portrait / auto-rotate.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -246,7 +276,7 @@ private fun BarcodeScannerModeView(
             ) {
                 Icon(Icons.Default.DocumentScanner, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Add Unknown Product with Smart OCR")
+                Text("Add Unknown Product Manually / via OCR")
             }
         }
 
@@ -261,7 +291,7 @@ private fun BarcodeScannerModeView(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator()
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Querying Open Food Facts v2 & Local Catalog...")
+                        Text("Querying Database & Open Food Facts v2...")
                     }
                 }
             }
@@ -303,7 +333,7 @@ private fun BarcodeScannerModeView(
         item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Moroccan & Local Catalog (${localProducts.size} items):",
+                text = "Moroccan & Saved Packaged Foods (${localProducts.size} items):",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -365,8 +395,8 @@ private fun BarcodeScannerModeView(
 private fun OcrLabelScannerModeView(
     state: ScannerUiState,
     onAnalyzeText: (String) -> Unit,
-    onOpenAddProduct: (String) -> Unit,
-    onClearAnalysis: () -> Unit
+    onAutoAddProduct: (name: String, text: String, risk: FodmapRisk, cals: Float, prot: Float, carbs: Float, fat: Float) -> Unit,
+    onOpenManualAdd: (String) -> Unit
 ) {
     val context = LocalContext.current
     var hasCameraPermission by remember {
@@ -382,6 +412,7 @@ private fun OcrLabelScannerModeView(
     }
 
     var manualInputText by remember { mutableStateOf(state.liveOcrInputText) }
+    var productNameInput by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = Modifier
@@ -397,12 +428,12 @@ private fun OcrLabelScannerModeView(
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "CameraX Label OCR (100% Offline / HMS)",
+                        text = "Smart Multi-Language OCR Scanner",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Point camera at food packaging ingredients or paste OCR text below. High-FODMAP triggers (garlic, onion, inulin, wheat, sorbitol) are highlighted in red on-screen.",
+                        text = "Point camera at food packaging ingredients or macro tables. Understands English, French, German, and Spanish with on-device trigger highlighting.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -426,7 +457,6 @@ private fun OcrLabelScannerModeView(
                         ) {
                             CameraXPreview(modifier = Modifier.fillMaxSize())
 
-                            // Viewfinder frame overlay
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.Center)
@@ -434,9 +464,8 @@ private fun OcrLabelScannerModeView(
                                     .border(2.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
                             )
 
-                            // Quick sample presets bar
                             Surface(
-                                color = Color.Black.copy(alpha = 0.6f),
+                                color = Color.Black.copy(alpha = 0.65f),
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
@@ -455,11 +484,11 @@ private fun OcrLabelScannerModeView(
             }
         }
 
-        // Quick Sample Chips for fast testing / verification
+        // Multi-Language Test Chips (EN, FR, DE, ES)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Quick Moroccan & Label Samples:",
+                    text = "Quick Multi-Language Presets (EN, FR, DE, ES):",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -470,65 +499,95 @@ private fun OcrLabelScannerModeView(
                     FilterChip(
                         selected = false,
                         onClick = {
-                            val sample = "Ingrédients: Farine de blé, sucre, graines d'anis, huile végétale, sel."
+                            val sample = "Zutaten: Weizenmehl, Knoblauchpulver, Zwiebeln, Inulin, Glukose-Fruktose-Sirup, Salz. Brennwert: 380 kcal, Eiweiss: 11g, Kohlenhydrate: 70g, Fett: 4g"
+                            productNameInput = "Kräuterbrot (German)"
                             manualInputText = sample
                             onAnalyzeText(sample)
                         },
-                        label = { Text("Croquants anis (Wheat/Amber)") }
+                        label = { Text("🇩🇪 German (Knoblauch/Weizen)") }
                     )
                     FilterChip(
                         selected = false,
                         onClick = {
-                            val sample = "Composition: Café 100% pur arabica et robusta en grains."
+                            val sample = "Ingredientes: Harina de trigo, ajo en polvo, cebolla deshidratada, inulina, jarabe de glucosa-fructosa. Valor energetico: 350 kcal, Proteinas: 9g, Carbohidratos: 68g, Grasas: 3g"
+                            productNameInput = "Salsa Española (Spanish)"
                             manualInputText = sample
                             onAnalyzeText(sample)
                         },
-                        label = { Text("Café VIP (Green)") }
+                        label = { Text("🇪🇸 Spanish (Ajo/Cebolla)") }
                     )
                     FilterChip(
                         selected = false,
                         onClick = {
-                            val sample = "Sauce tomate, oignon, ail en poudre, inuline de chicorée, sirop de glucose-fructose, arômes."
+                            val sample = "Ingrédients: Farine de blé, ail, oignon, inuline de chicorée, sirop de glucose-fructose. Énergie: 360 kcal, Protéines: 10g, Glucides: 65g, Matières grasses: 4g"
+                            productNameInput = "Sauce Provençale (French)"
                             manualInputText = sample
                             onAnalyzeText(sample)
                         },
-                        label = { Text("Pasta Sauce (Red: Garlic/Inulin)") }
+                        label = { Text("🇫🇷 French (Ail/Inuline)") }
                     )
                     FilterChip(
                         selected = false,
                         onClick = {
-                            val sample = "Barre protéinée: Isolat de whey, édulcorant sorbitol (E420), maltitol, huile de palme."
+                            val sample = "Ingredients: 100% Pure Rolled Oats. Energy: 389 kcal, Protein: 16.9g, Carbohydrates: 66g, Fat: 6.9g"
+                            productNameInput = "Pure Rolled Oats (English)"
                             manualInputText = sample
                             onAnalyzeText(sample)
                         },
-                        label = { Text("Protein Bar (Red: Polyols)") }
+                        label = { Text("🇬🇧 English (Pure Oats - Green)") }
                     )
                 }
             }
         }
 
-        // Text input / OCR inspection box
+        // Product Name and OCR Text Input / Inspection Box
         item {
-            OutlinedTextField(
-                value = manualInputText,
-                onValueChange = {
-                    manualInputText = it
-                    onAnalyzeText(it)
-                },
-                label = { Text("Scanned Ingredients Text") },
-                placeholder = { Text("e.g. Farine de blé, ail, oignon, inuline, sorbitol...") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 3,
-                maxLines = 5
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = productNameInput,
+                    onValueChange = { productNameInput = it },
+                    label = { Text("Product Name (e.g. Protein Bar, Pasta Sauce)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                OutlinedTextField(
+                    value = manualInputText,
+                    onValueChange = {
+                        manualInputText = it
+                        onAnalyzeText(it)
+                    },
+                    label = { Text("Ingredients & Nutrition Text from Camera") },
+                    placeholder = { Text("Paste or scan text in English, French, German, or Spanish...") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 6
+                )
+            }
         }
 
-        // Real-Time Highlighted Trigger Overlay & Clinical Verdict
+        // Live Highlighted Trigger Overlay, Parsed Macros & One-Tap Auto-Add
         state.ocrLabelAnalysis?.let { analysis ->
             item {
                 OcrAnalysisResultCard(
+                    productName = productNameInput.ifBlank { "Scanned Food Product" },
                     analysis = analysis,
-                    onAddToCatalog = { onOpenAddProduct(analysis.rawText) }
+                    parsedCalories = state.ocrParsedCalories,
+                    parsedProtein = state.ocrParsedProtein,
+                    parsedCarbs = state.ocrParsedCarbs,
+                    parsedFat = state.ocrParsedFat,
+                    onAutoAdd = {
+                        onAutoAddProduct(
+                            productNameInput,
+                            analysis.rawText,
+                            analysis.risk,
+                            state.ocrParsedCalories,
+                            state.ocrParsedProtein,
+                            state.ocrParsedCarbs,
+                            state.ocrParsedFat
+                        )
+                    },
+                    onOpenManualEdit = { onOpenManualAdd(analysis.rawText) }
                 )
             }
         }
@@ -537,8 +596,14 @@ private fun OcrLabelScannerModeView(
 
 @Composable
 private fun OcrAnalysisResultCard(
+    productName: String,
     analysis: OcrLabelAnalysis,
-    onAddToCatalog: () -> Unit
+    parsedCalories: Float,
+    parsedProtein: Float,
+    parsedCarbs: Float,
+    parsedFat: Float,
+    onAutoAdd: () -> Unit,
+    onOpenManualEdit: () -> Unit
 ) {
     val cardBannerColor = when (analysis.risk) {
         FodmapRisk.GREEN -> FodmapGreen
@@ -580,7 +645,7 @@ private fun OcrAnalysisResultCard(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(
-                        text = if (analysis.risk == FodmapRisk.RED) "AVOID IN PHASE 1" else "ASSESSED",
+                        text = if (analysis.risk == FodmapRisk.RED) "AVOID IN PHASE 1" else "VERIFIED",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -592,7 +657,7 @@ private fun OcrAnalysisResultCard(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Highlighted Trigger Spans Rendered Live
                 Text(
-                    text = "Ingredients Highlight (Trigger Words Spanned):",
+                    text = "Ingredients Highlight (Multi-Language Triggers Spanned):",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -602,7 +667,6 @@ private fun OcrAnalysisResultCard(
                     val lower = raw.lowercase()
                     var lastIndex = 0
 
-                    // Find trigger matches in raw text
                     val matches = mutableListOf<Triple<Int, Int, Boolean>>()
                     for (trigger in analysis.highlightedTriggerWords) {
                         val termLower = trigger.term.lowercase()
@@ -613,7 +677,6 @@ private fun OcrAnalysisResultCard(
                         }
                     }
 
-                    // Sort matches by start index
                     val sortedMatches = matches.distinctBy { it.first }.sortedBy { it.first }
 
                     for (match in sortedMatches) {
@@ -657,6 +720,27 @@ private fun OcrAnalysisResultCard(
                     )
                 }
 
+                // Extracted Nutrition Macros Pill
+                if (parsedCalories > 0 || parsedProtein > 0 || parsedCarbs > 0 || parsedFat > 0) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceAround
+                        ) {
+                            Text("${parsedCalories.toInt()} kcal", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("${"%.1f".format(parsedProtein)}g P", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("${"%.1f".format(parsedCarbs)}g C", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("${"%.1f".format(parsedFat)}g F", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+
                 // Clinical Explanation
                 Text(
                     text = analysis.clinicalNotes,
@@ -664,14 +748,29 @@ private fun OcrAnalysisResultCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
-                Button(
-                    onClick = onAddToCatalog,
+                // Action Buttons: 1-Tap Auto Add + Manual Tweak
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Add this Product to Database with Macros")
+                    Button(
+                        onClick = onAutoAdd,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Auto-Add to DB", fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenManualEdit,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Edit & Save")
+                    }
                 }
             }
         }
@@ -785,7 +884,7 @@ fun OcrProductScanDialog(
         notes: String?
     ) -> Unit
 ) {
-    var selectedOcrStep by remember { mutableIntStateOf(0) } // 0 = Basics, 1 = Ingredients OCR, 2 = Macros OCR
+    var selectedOcrStep by remember { mutableIntStateOf(0) }
     var barcode by remember { mutableStateOf(initialBarcode) }
     var name by remember { mutableStateOf("") }
     var brand by remember { mutableStateOf("") }
@@ -804,9 +903,7 @@ fun OcrProductScanDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(text = "Add Product with Smart OCR", fontWeight = FontWeight.Bold)
-        },
+        title = { Text(text = "Add Product to Local Database", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -863,14 +960,9 @@ fun OcrProductScanDialog(
                     }
                     1 -> {
                         Text(
-                            text = "Ingredients List OCR:",
+                            text = "Ingredients List (EN, FR, DE, ES):",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Paste or scan the text from the ingredients photo. The engine automatically flags garlic, inulin, wheat, sorbitol, and assigns traffic light risk.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedTextField(
                             value = rawIngredientsOcr,
@@ -881,7 +973,7 @@ fun OcrProductScanDialog(
                                 detectedRisk = parsed.analysisResult.risk
                                 detectedTriggers = parsed.extractedTriggersSummary
                             },
-                            label = { Text("Ingredients text from photo") },
+                            label = { Text("Ingredients text") },
                             modifier = Modifier.fillMaxWidth(),
                             minLines = 3,
                             maxLines = 5
@@ -897,7 +989,7 @@ fun OcrProductScanDialog(
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
-                                    text = "Detected Risk: ${detectedRisk.name}",
+                                    text = "Auto Detected Risk: ${detectedRisk.name}",
                                     fontWeight = FontWeight.Bold,
                                     color = when (detectedRisk) {
                                         FodmapRisk.GREEN -> FodmapGreen
@@ -905,23 +997,15 @@ fun OcrProductScanDialog(
                                         FodmapRisk.RED -> FodmapRed
                                     }
                                 )
-                                Text(
-                                    text = "Triggers: $detectedTriggers",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
+                                Text(text = "Triggers: $detectedTriggers", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                     2 -> {
                         Text(
-                            text = "Nutrition / Macro Table OCR:",
+                            text = "Nutrition / Macro Table:",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Paste or scan the nutrition table text. Calories (kcal/kJ), protein, carbs, and fat are extracted automatically.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedTextField(
                             value = rawNutritionOcr,
@@ -933,9 +1017,9 @@ fun OcrProductScanDialog(
                                 if (parsed.carbsPer100g > 0) carbs = "%.1f".format(parsed.carbsPer100g)
                                 if (parsed.fatPer100g > 0) fat = "%.1f".format(parsed.fatPer100g)
                             },
-                            label = { Text("Nutrition table text from photo") },
+                            label = { Text("Nutrition table text") },
                             modifier = Modifier.fillMaxWidth(),
-                            minLines = 3,
+                            minLines = 2,
                             maxLines = 4
                         )
 
@@ -985,7 +1069,7 @@ fun OcrProductScanDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (barcode.isNotBlank() && name.isNotBlank()) {
+                    if (name.isNotBlank()) {
                         val cals = calories.toFloatOrNull() ?: 0f
                         val prot = protein.toFloatOrNull() ?: 0f
                         val carb = carbs.toFloatOrNull() ?: 0f
@@ -993,7 +1077,7 @@ fun OcrProductScanDialog(
                         val ing = cleanedIngredients.ifBlank { rawIngredientsOcr }
 
                         onSave(
-                            barcode.trim(),
+                            barcode.trim().ifBlank { "custom_${System.currentTimeMillis() % 100000}" },
                             name.trim(),
                             brand.trim().ifBlank { null },
                             ing.ifBlank { null },
@@ -1006,7 +1090,7 @@ fun OcrProductScanDialog(
                         )
                     }
                 },
-                enabled = barcode.isNotBlank() && name.isNotBlank()
+                enabled = name.isNotBlank()
             ) {
                 Text("Save to Catalog")
             }

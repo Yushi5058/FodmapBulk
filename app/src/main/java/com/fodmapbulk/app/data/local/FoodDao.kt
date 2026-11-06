@@ -24,6 +24,9 @@ interface FoodDao {
     suspend fun getById(id: Long): FoodEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(food: FoodEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(foods: List<FoodEntity>)
 
     @Query("SELECT COUNT(*) FROM foods")

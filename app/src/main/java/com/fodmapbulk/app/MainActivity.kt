@@ -75,10 +75,10 @@ private fun FodmapBulkAppContent() {
     val navController = rememberNavController()
     val bottomNavItems = listOf(
         Screen.Chat,
-        Screen.Scanner,
         Screen.DayPlan,
         Screen.Grocery,
-        Screen.Lookup
+        Screen.Scanner,
+        Screen.Settings
     )
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -123,18 +123,6 @@ private fun FodmapBulkAppContent() {
                             contentDescription = "Budget Tracker"
                         )
                     }
-                    IconButton(
-                        onClick = {
-                            navController.navigate(Screen.Settings.route) {
-                                launchSingleTop = true
-                            }
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings & TDEE"
-                        )
-                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
@@ -146,10 +134,10 @@ private fun FodmapBulkAppContent() {
                 bottomNavItems.forEach { screen ->
                     val icon = when (screen) {
                         Screen.Chat -> Icons.Default.Psychology
-                        Screen.Scanner -> Icons.Default.QrCodeScanner
                         Screen.DayPlan -> Icons.Default.Restaurant
                         Screen.Grocery -> Icons.Default.ShoppingCart
-                        Screen.Lookup -> Icons.Default.Search
+                        Screen.Scanner -> Icons.Default.Search
+                        Screen.Settings -> Icons.Default.Settings
                         else -> Icons.Default.Psychology
                     }
 

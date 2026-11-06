@@ -21,12 +21,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ScannerUiState(
-    val scannerMode: Int = 0, // 0 = Barcode Mode, 1 = OCR Label Mode
+    val scannerMode: Int = 0, // 0 = Whole Foods Catalog, 1 = Barcode Scanner, 2 = Smart Camera OCR
     val isLoading: Boolean = false,
     val result: AnalysisResult? = null,
     val error: String? = null,
     val unknownBarcode: String? = null,
     val showAddDialog: Boolean = false,
+    val notificationMessage: String? = null,
     // OCR Label Analysis State
     val ocrLabelAnalysis: OcrLabelAnalysis? = null,
     val liveOcrInputText: String = "",
@@ -53,7 +54,11 @@ class ScannerViewModel(private val repository: ProductScannerRepository) : ViewM
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun setScannerMode(mode: Int) {
-        _uiState.update { it.copy(scannerMode = mode, error = null) }
+        _uiState.update { it.copy(scannerMode = mode, error = null, notificationMessage = null) }
+    }
+
+    fun dismissNotification() {
+        _uiState.update { it.copy(notificationMessage = null) }
     }
 
     fun onBarcodeScanned(barcode: String) {
@@ -92,7 +97,51 @@ class ScannerViewModel(private val repository: ProductScannerRepository) : ViewM
     fun analyzeOcrLabelText(text: String) {
         _uiState.update { it.copy(liveOcrInputText = text) }
         val analysis = labelOcrAnalyzer.analyzeText(text)
-        _uiState.update { it.copy(ocrLabelAnalysis = analysis) }
+        val parsedNutrition = NutritionTableOcrParser.parse(text)
+        _uiState.update {
+            it.copy(
+                ocrLabelAnalysis = analysis,
+                ocrParsedCalories = parsedNutrition.caloriesPer100g,
+                ocrParsedProtein = parsedNutrition.proteinPer100g,
+                ocrParsedCarbs = parsedNutrition.carbsPer100g,
+                ocrParsedFat = parsedNutrition.fatPer100g
+            )
+        }
+    }
+
+    /**
+     * One-Tap Auto-Add scanned product to local Room database!
+     */
+    fun autoSaveOcrProduct(
+        name: String,
+        rawText: String,
+        risk: FodmapRisk,
+        calories: Float,
+        protein: Float,
+        carbs: Float,
+        fat: Float
+    ) {
+        viewModelScope.launch {
+            val barcode = "ocr_${System.currentTimeMillis() % 10000000}"
+            val finalName = name.ifBlank { "Scanned Food Product" }
+            repository.saveCustomProduct(
+                barcode = barcode,
+                name = finalName,
+                brand = "OCR Scanned",
+                ingredients = rawText,
+                risk = risk,
+                caloriesPer100g = calories,
+                proteinPer100g = protein,
+                carbsPer100g = carbs,
+                fatPer100g = fat,
+                notes = "Auto-added via Multi-Language Camera OCR (${risk.name})"
+            )
+            _uiState.update {
+                it.copy(
+                    notificationMessage = "✓ Automatically added '$finalName' ($barcode) to Local Database!"
+                )
+            }
+        }
     }
 
     fun clearScanResult() {
@@ -182,7 +231,8 @@ class ScannerViewModel(private val repository: ProductScannerRepository) : ViewM
                     result = result,
                     error = null,
                     unknownBarcode = null,
-                    showAddDialog = false
+                    showAddDialog = false,
+                    notificationMessage = "✓ Saved '$name' to Local Database!"
                 )
             }
         }

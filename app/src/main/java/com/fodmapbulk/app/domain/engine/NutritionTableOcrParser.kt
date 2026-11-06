@@ -26,28 +26,27 @@ object NutritionTableOcrParser {
         var sugars = 0f
         var saturates = 0f
 
-        // Energy / Calories matching
+        // Energy / Calories matching (EN, FR, DE, ES)
         val energyMatch = findNumberAfterPattern(
             normalizedText,
             listOf(
-                "(?:energie|energy|valeur energetique|calor(?:y|ies)?)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*(?:kcal|cal)",
+                "(?:brennwert|energie|energy|valeur energetique|valor energetico|calor(?:y|ies|ias)?)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*(?:kcal|cal)",
                 "([0-9]+(?:[.,][0-9]+)?)\\s*(?:kcal|cal)",
-                "(?:energie|energy)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*kj"
+                "(?:brennwert|energie|energy|valor energetico)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*kj"
             )
         )
         if (energyMatch != null) {
             calories = energyMatch.first
-            // If matched kJ, convert to kcal
             if (energyMatch.second.contains("kj", ignoreCase = true)) {
                 calories = (calories / 4.184f).coerceAtLeast(0f)
             }
         }
 
-        // Protein matching
+        // Protein matching (EN, FR, DE, ES)
         val proteinMatch = findNumberAfterPattern(
             normalizedText,
             listOf(
-                "(?:proteines?|protein|eiweiss)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g?",
+                "(?:proteines?|protein|eiweiss|eiweis|proteinas?)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g?",
                 "prot[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g"
             )
         )
@@ -55,11 +54,11 @@ object NutritionTableOcrParser {
             protein = proteinMatch.first
         }
 
-        // Carbohydrates matching
+        // Carbohydrates matching (EN, FR, DE, ES)
         val carbsMatch = findNumberAfterPattern(
             normalizedText,
             listOf(
-                "(?:glucides?|total carbohydrates?|carbohydrates?|kohlenhydrate)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g?",
+                "(?:glucides?|total carbohydrates?|carbohydrates?|kohlenhydrate|carbohidratos|hidratos de carbono)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g?",
                 "carbs?[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g"
             )
         )
@@ -67,42 +66,37 @@ object NutritionTableOcrParser {
             carbs = carbsMatch.first
         }
 
-        // Sugars matching
+        // Sugars matching (EN, FR, DE, ES)
         val sugarsMatch = findNumberAfterPattern(
             normalizedText,
             listOf(
-                "(?:dont sucres|of which sugars|davon zucker|sucres?|sugars?)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g?"
+                "(?:dont sucres|of which sugars|davon zucker|de los cuales azucares|sucres?|sugars?|zucker|azucares?)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g?"
             )
         )
         if (sugarsMatch != null) {
             sugars = sugarsMatch.first
         }
 
-        // Total Fat matching
+        // Total Fat matching (EN, FR, DE, ES)
         val fatMatch = findNumberAfterPattern(
             normalizedText,
             listOf(
-                "(?:matieres grasses|lipides?|total fat|fett|fat)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g?"
+                "(?:matieres grasses|lipides?|total fat|fett|grasas? totales?|grasas?|fat)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g?"
             )
         )
         if (fatMatch != null) {
             fat = fatMatch.first
         }
 
-        // Saturated Fat matching
+        // Saturated Fat matching (EN, FR, DE, ES)
         val saturatesMatch = findNumberAfterPattern(
             normalizedText,
             listOf(
-                "(?:dont acides gras satures|of which saturates|gesattigte fettsauren|satures)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g?"
+                "(?:dont acides gras satures|of which saturates|davon gesattigte fettsauren|de las cuales saturadas|satures|saturadas)[^0-9\\n]*([0-9]+(?:[.,][0-9]+)?)\\s*g?"
             )
         )
         if (saturatesMatch != null) {
             saturates = saturatesMatch.first
-        }
-
-        // Fallback: If calories are still 0 but macros were found, calculate Atwater calories
-        if (calories <= 0f && (protein > 0f || carbs > 0f || fat > 0f)) {
-            calories = (protein * 4f) + (carbs * 4f) + (fat * 9f)
         }
 
         return ParsedNutritionFacts(
@@ -117,25 +111,23 @@ object NutritionTableOcrParser {
     }
 
     private fun findNumberAfterPattern(text: String, patterns: List<String>): Pair<Float, String>? {
-        for (pat in patterns) {
-            val matcher = Pattern.compile(pat, Pattern.CASE_INSENSITIVE).matcher(text)
+        for (patternStr in patterns) {
+            val pattern = Pattern.compile(patternStr, Pattern.CASE_INSENSITIVE)
+            val matcher = pattern.matcher(text)
             if (matcher.find()) {
-                val matchedStr = matcher.group(0) ?: ""
-                val numStr = matcher.group(1)?.replace(',', '.') ?: continue
-                val parsed = numStr.toFloatOrNull()
-                if (parsed != null && parsed >= 0f) {
-                    return Pair(parsed, matchedStr)
+                val numStr = matcher.group(1)?.replace(",", ".")
+                val num = numStr?.toFloatOrNull()
+                if (num != null) {
+                    return Pair(num, matcher.group(0) ?: "")
                 }
             }
         }
         return null
     }
 
-    private fun normalize(text: String): String {
-        return Normalizer.normalize(text, Normalizer.Form.NFD)
+    private fun normalize(str: String): String {
+        return Normalizer.normalize(str, Normalizer.Form.NFD)
             .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
             .lowercase()
-            .replace("[oO](?=[0-9])".toRegex(), "0") // OCR character fix
     }
 }
-

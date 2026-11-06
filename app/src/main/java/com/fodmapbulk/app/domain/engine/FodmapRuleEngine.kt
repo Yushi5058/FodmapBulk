@@ -5,36 +5,136 @@ import com.fodmapbulk.app.domain.model.FodmapRisk
 
 object FodmapRuleEngine {
 
-    private data class TriggerRule(
+    data class TriggerRule(
         val display: String,
         val aliases: List<String>,
         val red: Boolean
     )
 
-    private val rules = listOf(
-        // Strict red flags
-        TriggerRule("Garlic (Ail)", listOf("garlic", "ail"), true),
-        TriggerRule("Onion (Oignon)", listOf("onion", "onions", "oignon", "oignons"), true),
-        TriggerRule("Shallot (Echalote)", listOf("shallot", "shallots", "echalote", "echalotes", "échalote", "échalotes"), true),
-        TriggerRule("Inulin (Inuline)", listOf("inulin", "inuline"), true),
-        TriggerRule("Chicory root (Chicoree)", listOf("chicory", "chicory root", "chicoree", "chicorée"), true),
-        TriggerRule("FOS / Fructooligosaccharides", listOf("fos", "fructooligosaccharide", "fructooligosaccharides"), true),
-        TriggerRule("Oligofructose", listOf("oligofructose"), true),
-        TriggerRule("HFCS / Glucose-fructose syrup", listOf("hfcs", "high fructose corn syrup", "glucose fructose syrup", "sirop de glucose fructose", "glucose-fructose"), true),
-        TriggerRule("Honey (Miel)", listOf("honey", "miel"), true),
-        TriggerRule("Sorbitol (E420)", listOf("sorbitol", "e420", "e 420"), true),
-        TriggerRule("Mannitol (E421)", listOf("mannitol", "e421", "e 421"), true),
-        TriggerRule("Xylitol (E967)", listOf("xylitol", "e967", "e 967"), true),
-        TriggerRule("Maltitol (E965)", listOf("maltitol", "e965", "e 965"), true),
-        TriggerRule("Isomalt (E953)", listOf("isomalt", "e953", "e 953"), true),
-        TriggerRule("High-lactose milk powder", listOf("milk powder", "powdered milk", "milk solids", "lactose", "whey powder"), true),
-        // Caution / portion dependent
-        TriggerRule("Wheat flour (Farine de ble)", listOf("wheat flour", "farine de ble", "farine de blé"), false),
-        TriggerRule("Rye (Seigle)", listOf("rye", "seigle"), false),
-        TriggerRule("Barley (Orge)", listOf("barley", "orge"), false),
-        TriggerRule("Almonds (Amandes)", listOf("almond", "almonds", "amande", "amandes"), false),
-        TriggerRule("Chickpeas (Pois chiches)", listOf("chickpea", "chickpeas", "pois chiche", "pois chiches"), false),
-        TriggerRule("Lentils (Lentilles)", listOf("lentil", "lentils", "lentille", "lentilles"), false)
+    val rules = listOf(
+        // Strict Red Flags (EN, FR, DE, ES)
+        TriggerRule(
+            "Garlic (Ail / Knoblauch / Ajo)",
+            listOf("garlic", "ail", "knoblauch", "ajo", "knoblauchpulver", "poudre d ail", "garlic powder", "ajo en polvo"),
+            true
+        ),
+        TriggerRule(
+            "Onion (Oignon / Zwiebel / Cebolla)",
+            listOf("onion", "onions", "oignon", "oignons", "zwiebel", "zwiebeln", "cebolla", "cebollas", "zwiebelpulver", "cebolla en polvo"),
+            true
+        ),
+        TriggerRule(
+            "Shallot (Échalote / Schalotte / Chalote)",
+            listOf("shallot", "shallots", "echalote", "echalotes", "échalote", "échalotes", "schalotte", "schalotten", "chalote", "chalotes"),
+            true
+        ),
+        TriggerRule(
+            "Leek bulb (Poireau blanc / Lauch / Puerro)",
+            listOf("leek", "poireau", "lauch", "porree", "puerro"),
+            true
+        ),
+        TriggerRule(
+            "Inulin (Inuline / Inulina)",
+            listOf("inulin", "inuline", "inulina"),
+            true
+        ),
+        TriggerRule(
+            "Chicory root (Chicorée / Zichorie / Achicoria)",
+            listOf("chicory", "chicory root", "chicoree", "chicorée", "zichorie", "zichorienwurzel", "achicoria"),
+            true
+        ),
+        TriggerRule(
+            "FOS / Fructooligosaccharides",
+            listOf("fos", "fructooligosaccharide", "fructooligosaccharides", "fructo-oligosaccharides", "fructooligosacaridos"),
+            true
+        ),
+        TriggerRule(
+            "Oligofructose",
+            listOf("oligofructose", "oligofructosa"),
+            true
+        ),
+        TriggerRule(
+            "HFCS / Glucose-fructose syrup (Sirop glucose-fructose / Fruktosesirup / Jarabe de glucosa-fructosa)",
+            listOf(
+                "hfcs", "high fructose corn syrup", "glucose fructose syrup", "sirop de glucose fructose",
+                "sirop de glucose-fructose", "glucose-fructose", "fruktosesirup", "glukose-fruktose-sirup",
+                "fruktose-glukose-sirup", "jarabe de glucosa-fructosa", "jarabe de maiz alto en fructosa"
+            ),
+            true
+        ),
+        TriggerRule(
+            "Honey (Miel / Honig)",
+            listOf("honey", "miel", "honig"),
+            true
+        ),
+        TriggerRule(
+            "Sorbitol (E420 / Sorbit)",
+            listOf("sorbitol", "sorbit", "e420", "e 420"),
+            true
+        ),
+        TriggerRule(
+            "Mannitol (E421 / Mannit / Manitol)",
+            listOf("mannitol", "mannit", "manitol", "e421", "e 421"),
+            true
+        ),
+        TriggerRule(
+            "Xylitol (E967 / Xylit / Xilitol)",
+            listOf("xylitol", "xylit", "xilitol", "e967", "e 967"),
+            true
+        ),
+        TriggerRule(
+            "Maltitol (E965 / Maltit)",
+            listOf("maltitol", "maltit", "e965", "e 965"),
+            true
+        ),
+        TriggerRule(
+            "Isomalt (E953 / Isomaltosa)",
+            listOf("isomalt", "isomaltitol", "isomaltosa", "e953", "e 953"),
+            true
+        ),
+        TriggerRule(
+            "High-lactose dairy (Lactose / Laktose / Lactosa)",
+            listOf(
+                "lactose", "laktose", "lactosa", "milk powder", "powdered milk", "lait en poudre",
+                "milchpulver", "leche en polvo", "whey powder", "lactoserum en poudre", "suero de leche en polvo"
+            ),
+            true
+        ),
+
+        // Caution / Portion Dependent Amber Flags (EN, FR, DE, ES)
+        TriggerRule(
+            "Wheat flour (Farine de blé / Weizenmehl / Harina de trigo)",
+            listOf(
+                "wheat flour", "wheat", "farine de ble", "farine de blé", "ble", "blé",
+                "weizen", "weizenmehl", "trigo", "harina de trigo"
+            ),
+            false
+        ),
+        TriggerRule(
+            "Rye (Seigle / Roggen / Centeno)",
+            listOf("rye", "seigle", "roggen", "roggenmehl", "centeno"),
+            false
+        ),
+        TriggerRule(
+            "Barley (Orge / Gerste / Cebada)",
+            listOf("barley", "orge", "gerste", "cebada"),
+            false
+        ),
+        TriggerRule(
+            "Almonds (Amandes / Mandeln / Almendras)",
+            listOf("almond", "almonds", "amande", "amandes", "mandel", "mandeln", "almendra", "almendras"),
+            false
+        ),
+        TriggerRule(
+            "Chickpeas (Pois chiches / Kichererbsen / Garbanzos)",
+            listOf("chickpea", "chickpeas", "pois chiche", "pois chiches", "kichererbse", "kichererbsen", "garbanzo", "garbanzos"),
+            false
+        ),
+        TriggerRule(
+            "Lentils (Lentilles / Linsen / Lentejas)",
+            listOf("lentil", "lentils", "lentille", "lentilles", "linse", "linsen", "lenteja", "lentejas"),
+            false
+        )
     )
 
     fun analyzePackaged(ingredientsText: String?, productName: String? = null): AnalysisResult {
@@ -70,14 +170,14 @@ object FodmapRuleEngine {
 
     private fun buildNotes(risk: FodmapRisk, flagged: List<String>, emptyIngredients: Boolean): String {
         return when {
-            emptyIngredients -> "No ingredient list was provided by Open Food Facts. Treat as unknown and verify the label manually."
-            risk == FodmapRisk.RED -> "RED: contains high-FODMAP trigger(s): ${flagged.joinToString()}. Avoid or choose a certified low-FODMAP alternative."
-            risk == FodmapRisk.AMBER -> "AMBER: contains portion-dependent FODMAP source(s): ${flagged.joinToString()}. Limit portion and avoid stacking with other FODMAP foods."
-            else -> "GREEN: no common high-FODMAP triggers matched in the ingredient list. Still check serving size and personal tolerance."
+            emptyIngredients -> "No ingredient list provided. Verify label manually."
+            risk == FodmapRisk.RED -> "RED: Contains high-FODMAP trigger(s): ${flagged.joinToString()}. Avoid during Phase 1 Elimination."
+            risk == FodmapRisk.AMBER -> "AMBER: Contains portion-dependent trigger(s): ${flagged.joinToString()}. Limit portion and avoid stacking."
+            else -> "GREEN: No common high-FODMAP triggers matched (EN/FR/DE/ES). Verify individual portion tolerance."
         }
     }
 
-    private fun normalize(input: String): String {
+    fun normalize(input: String): String {
         val decomposed = java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFD)
         val withoutDiacritics = decomposed.replace("\\p{Mn}+".toRegex(), "")
         return withoutDiacritics
