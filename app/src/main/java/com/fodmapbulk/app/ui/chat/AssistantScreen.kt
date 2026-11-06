@@ -77,10 +77,13 @@ fun AssistantScreen(
         factory = AssistantViewModel.Factory(
             AssistantBrain(
                 ToolRegistry(
-                    FodmapBulkApp.container.database.foodDao(),
-                    FodmapBulkApp.container.openFoodFactsApi,
-                    FodmapBulkApp.container.database.mealLogDao(),
-                    FodmapBulkApp.container.groceryRepository
+                    foodDao = FodmapBulkApp.container.database.foodDao(),
+                    openFoodFactsApi = FodmapBulkApp.container.openFoodFactsApi,
+                    mealLogDao = FodmapBulkApp.container.mealLogDao,
+                    groceryRepository = FodmapBulkApp.container.groceryRepository,
+                    dayPlanDao = FodmapBulkApp.container.dayPlanDao,
+                    mealPlanRepository = FodmapBulkApp.container.mealPlanRepository,
+                    userSettingsDao = FodmapBulkApp.container.userSettingsDao
                 )
             ),
             FodmapBulkApp.container.mealPlanRepository
