@@ -28,10 +28,13 @@ class FodmapBulkApp : Application() {
 class AppContainer(context: android.content.Context) {
     val database = AppDatabase.getDatabase(context)
     val foodRepository = FoodRepository(database.foodDao())
+    val mealPlanRepository = com.fodmapbulk.app.data.repository.MealPlanRepository(database.dayPlanDao(), database.mealLogDao())
+    val groceryRepository = com.fodmapbulk.app.data.repository.GroceryRepository(database.groceryDao())
     val openFoodFactsApi = NetworkModule.provideApi()
     val scannerRepository = ProductScannerRepository(openFoodFactsApi, FodmapRuleEngine, database.localProductDao())
     val groceryDao = database.groceryDao()
     val dayPlanDao = database.dayPlanDao()
+    val mealLogDao = database.mealLogDao()
     val budgetDao = database.budgetDao()
     val userSettingsDao = database.userSettingsDao()
 }

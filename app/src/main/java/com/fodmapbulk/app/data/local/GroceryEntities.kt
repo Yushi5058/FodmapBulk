@@ -17,7 +17,8 @@ data class GroceryItemEntity(
     val id: Long = 0,
     val name: String,
     val quantity: String = "1",
-    val category: String = "General",
+    val quantityGrams: Int = 100,
+    val category: String = "General", // "Butcher / Meat", "Produce (Fruit & Veg)", "Dry Goods & Grains", "Roaster / Nuts & Seeds", "Dairy & Alt"
     val estimatedPrice: Double? = null,
     val risk: FodmapRisk = FodmapRisk.GREEN,
     val isBought: Boolean = false,
@@ -36,11 +37,14 @@ data class GroceryNoteEntity(
 
 @Dao
 interface GroceryDao {
-    @Query("SELECT * FROM grocery_items ORDER BY isBought ASC, createdAt DESC")
+    @Query("SELECT * FROM grocery_items ORDER BY isBought ASC, category ASC, name ASC")
     fun getAllItems(): Flow<List<GroceryItemEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertItem(item: GroceryItemEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<GroceryItemEntity>)
 
     @Update
     suspend fun updateItem(item: GroceryItemEntity)
@@ -49,13 +53,18 @@ interface GroceryDao {
     suspend fun deleteItem(item: GroceryItemEntity)
 
     @Query("DELETE FROM grocery_items WHERE isBought = 1")
-    suspend fun clearBoughtItems()
+    suspend fun deleteBoughtItems()
+
+    suspend fun clearBoughtItems() = deleteBoughtItems()
+
+    @Query("DELETE FROM grocery_items")
+    suspend fun clearAll()
 
     @Query("SELECT * FROM grocery_notes WHERE id = :id LIMIT 1")
-    suspend fun getNote(id: Long = 1): GroceryNoteEntity?
+    suspend fun getNote(id: Long = 1L): GroceryNoteEntity?
 
     @Query("SELECT * FROM grocery_notes WHERE id = :id LIMIT 1")
-    fun getNoteFlow(id: Long = 1): Flow<GroceryNoteEntity?>
+    fun getNoteFlow(id: Long = 1L): Flow<GroceryNoteEntity?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveNote(note: GroceryNoteEntity)

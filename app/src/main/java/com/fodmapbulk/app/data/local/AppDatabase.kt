@@ -20,10 +20,11 @@ import org.json.JSONArray
         GroceryNoteEntity::class,
         FridgeItemEntity::class,
         DayPlanMealEntity::class,
+        MealLogEntity::class,
         BudgetExpenseEntity::class,
         UserSettingsEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -31,6 +32,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun localProductDao(): LocalProductDao
     abstract fun groceryDao(): GroceryDao
     abstract fun dayPlanDao(): DayPlanDao
+    abstract fun mealLogDao(): MealLogDao
     abstract fun budgetDao(): BudgetDao
     abstract fun userSettingsDao(): UserSettingsDao
 
