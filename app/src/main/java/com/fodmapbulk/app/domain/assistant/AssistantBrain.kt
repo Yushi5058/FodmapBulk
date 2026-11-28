@@ -1,15 +1,18 @@
 package com.fodmapbulk.app.domain.assistant
 
 import com.fodmapbulk.app.data.local.FoodEntity
+import com.fodmapbulk.app.data.local.UserSettingsEntity
+import com.fodmapbulk.app.data.repository.AiConfigStore
+import com.fodmapbulk.app.data.repository.GrokActionType
+import com.fodmapbulk.app.data.repository.GrokCoachAction
+import com.fodmapbulk.app.data.repository.GrokCoachReply
+import com.fodmapbulk.app.data.repository.GrokRepository
 import com.fodmapbulk.app.domain.engine.FodmapClassifier
-import com.fodmapbulk.app.domain.engine.FodmapRuleEngine
 import com.fodmapbulk.app.domain.engine.PortionCalculator
 import com.fodmapbulk.app.domain.model.FodmapRisk
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -18,39 +21,80 @@ import java.util.Locale
 import java.util.regex.Pattern
 
 /**
- * Autonomous Agentic Diet Coach modeled after the Qwen 2.5 instruction architecture
- * and deeply grounded in Monash University clinical research and sports bulking protocols.
- *
- * Fully capable of understanding natural language meal reporting, autonomously logging
- * foods to the Meal Plan, and dynamically re-balancing upcoming meals to hit the athlete's
- * target caloric surplus and macros.
+ * Low-FODMAP diet coach. Cloud provider (free Ollama by default, xAI/custom optional) is
+ * opt-in: when unavailable the original local rule engine handles every request, including
+ * all existing cards and tool automations.
  */
 class AssistantBrain(
-    private val toolRegistry: ToolRegistry
+    private val toolRegistry: ToolRegistry,
+    private val grokRepository: GrokRepository,
+    private val aiConfigStore: AiConfigStore,
+    private val safetyGuard: AiSafetyGuard = AiSafetyGuard
 ) {
-    private var customApiKey: String? = null
+    /** Backward-compatible factory used by existing screens. */
+    constructor(toolRegistry: ToolRegistry) : this(
+        toolRegistry,
+        AiConfigStore.fromCurrentApp().let { GrokRepository(it) },
+        AiConfigStore.fromCurrentApp(),
+        AiSafetyGuard
+    )
 
     fun setApiKey(key: String?) {
-        customApiKey = key?.trim()?.ifBlank { null }
+        aiConfigStore.setApiKey(key)
     }
 
-    suspend fun processQuery(userInput: String): AssistantMessage {
-        val sanitized = sanitize(userInput)
-        val normalized = normalize(sanitized)
-        val profile = toolRegistry.getUserProfile()
-        val targetCalories = profile.getEffectiveTargetCalories()
+    fun configurationStatus(): String = aiConfigStore.configurationStatus()
 
-        // 1. If BYOK Gemini key is configured, query cloud LLM with local tools fallback
-        if (!customApiKey.isNullOrBlank()) {
-            try {
-                val cloudResponse = queryGeminiWithTools(sanitized, customApiKey!!)
-                if (cloudResponse != null) {
-                    return cloudResponse
-                }
-            } catch (_: Exception) {
-                // Fallback seamlessly to local autonomous engine
+    suspend fun processQuery(
+        userInput: String,
+        history: List<Pair<String, String>> = emptyList()
+    ): AssistantMessage {
+        val sanitized = safetyGuard.sanitize(userInput)
+        val normalized = normalize(sanitized)
+        val profile = safeTool { toolRegistry.getUserProfile() } ?: UserSettingsEntity.default()
+        val allowed = safetyGuard.isAllowed(sanitized)
+        val config = aiConfigStore.config()
+        val providerLabel = aiConfigStore.providerLabel()
+
+        if (allowed && aiConfigStore.isCloudReady()) {
+            val progress = safeTool { toolRegistry.queryDailyProgress() }
+            val context = buildUserContext(sanitized, profile, progress)
+            val cloudResult = safeTool {
+                grokRepository.ask(buildSystemPrompt(profile), context, sanitizeHistory(history))
             }
+            val reply = cloudResult?.getOrNull()
+
+            if (reply != null && reply.reply.isNotBlank() &&
+                !safetyGuard.isUnsafeRecommendation(reply.reply)
+            ) {
+                return buildCloudMessage(reply, sanitized, normalized, profile, progress)
+            }
+
+            val notice = when {
+                reply != null && safetyGuard.isUnsafeRecommendation(reply.reply) ->
+                    "⚠️ $providerLabel reply failed the safety filter; used the offline coach."
+                reply != null -> "⚠️ $providerLabel returned no usable reply; used the offline coach."
+                else -> cloudResult?.exceptionOrNull()?.message
+                    ?.let { "⚠️ $it" }
+                    ?: "⚠️ $providerLabel unavailable; used the offline coach."
+            }
+            return attachNotice(processLocalQuery(sanitized, normalized, profile), notice)
         }
+
+        val notice = when {
+            !allowed -> "🛡️ Request outside the coach scope; offline coach only."
+            !config.enabled -> "⚙️ $providerLabel disabled; offline coach active."
+            else -> "⚙️ $providerLabel not configured; offline coach active."
+        }
+        return attachNotice(processLocalQuery(sanitized, normalized, profile), notice)
+    }
+
+    private suspend fun processLocalQuery(
+        sanitized: String,
+        normalized: String,
+        profile: UserSettingsEntity
+    ): AssistantMessage {
+        val targetCalories = profile.getEffectiveTargetCalories()
 
         // =========================================================================
         // --- 1. MEAL REPORTING & DYNAMIC MEAL PLAN RE-BALANCING ---
@@ -86,12 +130,12 @@ class AssistantBrain(
 
             return AssistantMessage(
                 sender = MessageSender.COACH,
-                text = "❄️ **Agentic Fridge Update**:\n" +
+                text = "❄️ **Agentic Pantry Update**:\n" +
                         "• **Item Added**: ${added?.name ?: rawName} (${added?.quantityGrams ?: grams}g)\n" +
                         "• **FODMAP Status**: ${added?.risk?.name ?: "GREEN"} (Monash verified)\n" +
                         "• **Category**: ${added?.category ?: "Pantry"}\n\n" +
-                        "I have stored this in your Fridge Inventory. You can now tell me *\"Plan my meals from fridge\"* to construct today's lean bulking meals!",
-                actionSummary = "✓ Added ${added?.name ?: rawName} to Fridge"
+                        "I have stored this in your Pantry. You can now tell me *\"Plan my meals from pantry\"* to construct today's lean bulking meals!",
+                actionSummary = "✓ Added ${added?.name ?: rawName} to Pantry"
             )
         }
 
@@ -100,15 +144,15 @@ class AssistantBrain(
             if (items.isEmpty()) {
                 return AssistantMessage(
                     sender = MessageSender.COACH,
-                    text = "❄️ Your **Fridge Inventory** is currently empty.\n\n" +
-                            "Tell me what you bought (e.g. *\"Add 500g chicken breast and 1kg potatoes to fridge\"*) or check off items in your **Grocery List** to automatically transfer them here!"
+                    text = "❄️ Your **Pantry** is currently empty.\n\n" +
+                            "Tell me what you bought (e.g. *\"Add 500g chicken breast and 1kg potatoes to pantry\"*) or check off items in your **Kitchen shopping list** to automatically transfer them here!"
                 )
             }
             val listText = items.joinToString("\n") { "• **${it.name}** (${it.quantityGrams}g) — [${it.risk.name}]" }
             return AssistantMessage(
                 sender = MessageSender.COACH,
-                text = "❄️ **Current Fridge Inventory (${items.size} items)**:\n\n$listText\n\n" +
-                        "Say *\"Plan my meals from fridge\"* and I will construct today's lean bulking meal plan!"
+                text = "❄️ **Current Pantry (${items.size} items)**:\n\n$listText\n\n" +
+                        "Say *\"Plan my meals from pantry\"* and I will construct today's lean bulking meal plan!"
             )
         }
 
@@ -120,7 +164,7 @@ class AssistantBrain(
             if (planned.isEmpty()) {
                 return AssistantMessage(
                     sender = MessageSender.COACH,
-                    text = "⚠️ Your fridge is empty! Add ingredients to your Fridge first (e.g. *\"Add chicken, oats, and potatoes to fridge\"*), and I will build your plan."
+                    text = "⚠️ Your pantry is empty! Add ingredients to your Pantry first (e.g. *\"Add chicken, oats, and potatoes to pantry\"*), and I will build your plan."
                 )
             }
             val mealDetails = planned.joinToString("\n") {
@@ -130,7 +174,7 @@ class AssistantBrain(
                 sender = MessageSender.COACH,
                 text = "📋 **Autonomous Meal Plan Generated (Target $targetCalories kcal)**:\n\n" +
                         "$mealDetails\n\n" +
-                        "✅ All meals are strictly low-FODMAP and built exclusively from your Fridge items. Check the **Meal Plan** tab to review or adjust!",
+                        "✅ All meals are strictly low-FODMAP and built exclusively from your Pantry items. Check the **Plan** tab to review or adjust!",
                 actionSummary = "✓ Built ${planned.size} meals in Daily Plan"
             )
         }
@@ -145,12 +189,12 @@ class AssistantBrain(
 
             return AssistantMessage(
                 sender = MessageSender.COACH,
-                text = "🛒 **Grocery List Updated**:\n" +
+                text = "🛒 **Kitchen Shopping Updated**:\n" +
                         "• **Item**: ${added.name} (${added.quantity})\n" +
                         "• **FODMAP Status**: ${added.risk.name} (automatically determined)\n" +
                         "• **Category**: ${added.category}\n\n" +
-                        "Tip: When you check this item off in the Grocery tab, it will automatically transfer to your Fridge!",
-                actionSummary = "✓ Added ${added.name} to Grocery List"
+                        "Tip: When you check this item off in the Kitchen shopping tab, it will automatically transfer to your Pantry!",
+                actionSummary = "✓ Added ${added.name} to Kitchen shopping list"
             )
         }
 
@@ -163,8 +207,8 @@ class AssistantBrain(
                         "• **Target Plan Date**: Tomorrow (${genResult.targetDate})\n" +
                         "• **Analyzed**: ${genResult.mealsAnalyzed} planned meals\n" +
                         "• **Generated**: ${genResult.itemsAdded} raw ingredient items categorized into Butcher, Produce, Dry Goods, and Nuts.\n\n" +
-                        "Head to the **Grocery & Fridge** section to view your checklist!",
-                actionSummary = "✓ Generated ${genResult.itemsAdded} items in Grocery List"
+                        "Head to the **Kitchen** section to view your shopping list!",
+                actionSummary = "✓ Generated ${genResult.itemsAdded} items in Kitchen shopping list"
             )
         }
 
@@ -337,7 +381,8 @@ class AssistantBrain(
         }
 
         // 3. Dynamically re-balance and update the rest of today's Meal Plan
-        val updatedFutureMeals = toolRegistry.updateRemainingMealsForToday(mealTitle, today)
+        val rebalanceResult = toolRegistry.updateRemainingMealsForToday(mealTitle, today)
+        val updatedFutureMeals = rebalanceResult.meals
         val progress = toolRegistry.queryDailyProgress(today)
         val remainingCals = (targetCalories - progress.caloriesConsumed.toInt()).coerceAtLeast(0)
         val remainingProt = (profile.getEffectiveTargetProtein() - progress.proteinConsumed.toInt()).coerceAtLeast(0)
@@ -361,7 +406,10 @@ class AssistantBrain(
             }
             sb.append("\n✅ All upcoming meals are pre-calibrated to hit your remaining **${remainingCals} kcal** and **${remainingProt}g Protein** without gut stacking. Head to the **Meal Plan** tab to review!")
         } else {
-            sb.append("🎉 **All Scheduled Meals Complete**: You have completed today's target plan! Remember to stay hydrated (water between meals) and enjoy a calm gut.")
+            sb.append(
+                rebalanceResult.message
+                    ?: "🎉 **All Scheduled Meals Complete**: You have completed today's target plan! Remember to stay hydrated (water between meals) and enjoy a calm gut."
+            )
         }
 
         val trackingPayload = MacroTrackingPayload(
@@ -380,7 +428,7 @@ class AssistantBrain(
             sender = MessageSender.COACH,
             text = sb.toString(),
             macroTrackingCard = trackingPayload,
-            actionSummary = "✓ Logged $mealTitle & Re-balanced Day Plan"
+            actionSummary = "✓ Logged $mealTitle & Re-balanced Plan"
         )
     }
 
@@ -555,9 +603,9 @@ class AssistantBrain(
             text = "Salam! I am your autonomous **FodmapBulk AI Coach** calibrated for your **$targetCalories kcal** athletic lean bulk.\n\n" +
                     "Tell me what you are eating or what you need assistance with:\n" +
                     "• *\"I just ate 200g chicken and 250g rice for lunch, update my meal plan\"*\n" +
-                    "• *\"What is in my fridge right now?\"*\n" +
-                    "• *\"Plan my entire day from my fridge inventory\"*\n" +
-                    "• *\"Add 500g ground beef and 1kg basmati rice to my grocery list\"*\n" +
+                    "• *\"What is in my pantry right now?\"*\n" +
+                    "• *\"Plan my entire day from my pantry inventory\"*\n" +
+                    "• *\"Add 500g ground beef and 1kg basmati rice to my kitchen shopping list\"*\n" +
                     "• *\"How many calories and grams of protein do I have left today?\"*\n" +
                     "• *\"How can I cook a traditional Moroccan tagine without garlic or onions?\"*"
         )
@@ -590,10 +638,6 @@ class AssistantBrain(
         return clean.ifBlank { "Staple Food" }
     }
 
-    private fun sanitize(input: String): String {
-        return input.replace("<", "").replace(">", "").trim().take(400)
-    }
-
     private fun normalize(str: String): String {
         return Normalizer.normalize(str, Normalizer.Form.NFD)
             .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
@@ -608,45 +652,325 @@ class AssistantBrain(
     private fun getTodayDate(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
-    private suspend fun queryGeminiWithTools(prompt: String, apiKey: String): AssistantMessage? = withContext(Dispatchers.IO) {
-        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=$apiKey"
-        val url = URL(endpoint)
-        val conn = url.openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.doOutput = true
+    private suspend fun <T> safeTool(block: suspend () -> T): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
 
-        val profile = toolRegistry.getUserProfile()
+    private fun attachNotice(message: AssistantMessage, notice: String): AssistantMessage =
+        message.copy(text = "$notice\n\n${message.text}")
+
+    private fun buildSystemPrompt(profile: UserSettingsEntity): String {
         val targetCalories = profile.getEffectiveTargetCalories()
-        val systemPrompt = "You are FodmapBulk AI, an elite clinical diet coach and athletic sports nutritionist specializing in lean bulking ($targetCalories kcal) during strict Low-FODMAP Phase 1 Elimination. Ground all replies in Monash University research. Explain fructans, GOS, polyols, and stacking limits concisely. If the user tells you what they ate, confirm it was logged and explain how their remaining meals are balanced."
-        val jsonBody = JSONObject().apply {
-            put("contents", org.json.JSONArray().put(
-                JSONObject().put("parts", org.json.JSONArray().put(
-                    JSONObject().put("text", "$systemPrompt\n\nUser Question: $prompt")
-                ))
-            ))
+        val targetProtein = profile.getEffectiveTargetProtein()
+        val targetCarbs = profile.getEffectiveTargetCarbs()
+        val targetFat = profile.getEffectiveTargetFat()
+
+        return """
+            Role: FodmapBulk Coach inside the FodmapBulk Android app.
+            Scope: ONLY low-FODMAP nutrition, Monash-style green/amber/red thresholds, FODMAP
+            stacking, IBS-friendly meal planning, pantry inventory, kitchen shopping lists,
+            macro/progress targets, and the app's local food database. Greetings get a brief
+            answer followed by a redirect to these topics.
+
+            Grounding rules:
+            - Use the supplied local profile targets ($targetCalories kcal, ${targetProtein}g protein,
+              ${targetCarbs}g carbs, ${targetFat}g fat), today's consumed macros, and supplied green
+              foods. Respect greenMaxGrams and amberMaxGrams from the app database.
+            - Pantry questions: recommend ONLY items listed in the supplied pantry inventory.
+            - Never recommend RED high-FODMAP foods. If a food is absent from the supplied database,
+              say it is unverified instead of assigning a safe portion.
+            - No medical diagnosis, medication dosage, emergency advice, code, politics, sports
+              tactics, weather, or entertainment. Stay concise: max 140 words.
+
+            Output contract:
+            Return ONE JSON object and nothing else:
+            {"reply":"short coach answer","actions":[]}
+            When the user asks to add grocery/pantry/meal, log a meal, or replace the plan, put
+            structured objects in actions:
+            {"type":"ADD_GROCERY|ADD_FRIDGE|ADD_MEAL|LOG_MEAL|REPLACE_PLAN",
+             "name":"food name","grams":0,"mealType":"Breakfast","date":"YYYY-MM-DD",
+             "category":"optional aisle","quantity":"200g"}
+            Use an empty actions array when no local change is requested.
+        """.trimIndent().trim()
+    }
+
+    private fun sanitizeHistory(history: List<Pair<String, String>>): List<Pair<String, String>> =
+        history.takeLast(8).mapNotNull { (first, second) ->
+            val candidate = first.trim().lowercase()
+            val rolePair = candidate == "user" || candidate == "assistant" || candidate == "coach"
+            val role = when {
+                candidate == "coach" -> "assistant"
+                rolePair -> candidate
+                else -> "user"
+            }
+            val content = if (rolePair) second else "$first → $second"
+            val clean = safetyGuard.sanitize(content, 400)
+            if (clean.isBlank()) null else role to clean
         }
 
-        conn.outputStream.use { os ->
-            os.write(jsonBody.toString().toByteArray())
+    private suspend fun buildUserContext(
+        message: String,
+        profile: UserSettingsEntity,
+        progress: ToolDailyProgressResult?
+    ): String {
+        val fridge = safeTool { toolRegistry.queryFridge() }.orEmpty()
+        val greenFoods = safeTool { collectGreenFoods() }.orEmpty()
+
+        val root = JSONObject().apply {
+            put("message", message)
+            put("date", getTodayDate())
+            put(
+                "profile", JSONObject().apply {
+                    put("goal", profile.goal)
+                    put("numberOfMeals", profile.numberOfMeals)
+                    put("targetCalories", profile.getEffectiveTargetCalories())
+                    put("targetProtein", profile.getEffectiveTargetProtein())
+                    put("targetCarbs", profile.getEffectiveTargetCarbs())
+                    put("targetFat", profile.getEffectiveTargetFat())
+                }
+            )
+            put(
+                "today", JSONObject().apply {
+                    put("date", progress?.date ?: getTodayDate())
+                    put("mealsLogged", progress?.totalMealsLogged ?: 0)
+                    put("caloriesConsumed", progress?.caloriesConsumed ?: 0f)
+                    put("proteinConsumed", progress?.proteinConsumed ?: 0f)
+                    put("carbsConsumed", progress?.carbsConsumed ?: 0f)
+                    put("fatConsumed", progress?.fatConsumed ?: 0f)
+                    put("stackingScore", progress?.stackingScore ?: 0f)
+                }
+            )
+            put(
+                "fridge", JSONArray().apply {
+                    fridge.take(20).forEach { item ->
+                        put(
+                            JSONObject().apply {
+                                put("name", item.name)
+                                put("grams", item.quantityGrams)
+                                put("risk", item.risk.name)
+                                put("category", item.category)
+                            }
+                        )
+                    }
+                }
+            )
+            put(
+                "greenFoods", JSONArray().apply {
+                    greenFoods.take(40).forEach { food ->
+                        put(
+                            JSONObject().apply {
+                                put("name", food.nameEn)
+                                put("category", food.category)
+                                put("greenMaxGrams", food.greenMaxGrams)
+                                put("amberMaxGrams", food.amberMaxGrams)
+                                put("caloriesPer100g", food.caloriesPer100g)
+                            }
+                        )
+                    }
+                }
+            )
         }
+        return root.toString().take(7000)
+    }
 
-        if (conn.responseCode == 200) {
-            val responseStr = conn.inputStream.bufferedReader().use { it.readText() }
-            val root = JSONObject(responseStr)
-            val candidates = root.optJSONArray("candidates")
-            val firstCandidate = candidates?.optJSONObject(0)
-            val content = firstCandidate?.optJSONObject("content")
-            val parts = content?.optJSONArray("parts")
-            val text = parts?.optJSONObject(0)?.optString("text")
-
-            if (!text.isNullOrBlank()) {
-                return@withContext AssistantMessage(
-                    sender = MessageSender.COACH,
-                    text = text.trim()
-                )
+    private suspend fun collectGreenFoods(): List<FoodEntity> {
+        val seen = LinkedHashMap<Long, FoodEntity>()
+        val seeds = listOf(
+            "a", "e", "i", "o", "u", "chicken", "rice", "potato", "oat", "egg",
+            "banana", "oil", "nut", "fish", "bread"
+        )
+        for (seed in seeds) {
+            if (seen.size >= 40) break
+            safeTool { toolRegistry.queryFoodDatabase(seed) }.orEmpty().forEach { food ->
+                if (food.greenMaxGrams >= 100 && !seen.containsKey(food.id)) {
+                    seen[food.id] = food
+                }
             }
         }
-        return@withContext null
+        return seen.values.take(40)
     }
+
+    private suspend fun buildCloudMessage(
+        reply: GrokCoachReply,
+        sanitized: String,
+        normalized: String,
+        profile: UserSettingsEntity,
+        progress: ToolDailyProgressResult?
+    ): AssistantMessage {
+        val actions = safeTool { executeGrokActions(reply.actions, sanitized) }
+            ?: listOf("local action execution failed")
+        val verdictCard = safeTool { buildVerdict(sanitized) }
+        val macroCard = if (
+            containsAny(normalized, "macro", "progress", "calorie", "calories", "kcal", "bilan")
+        ) {
+            progress?.let { buildMacroPayload(profile, it) }
+        } else {
+            null
+        }
+
+        val text = reply.reply.trim() + "\n\n✅ **Actions applied**: " + actions.joinToString("; ")
+        return AssistantMessage(
+            sender = MessageSender.COACH,
+            text = text,
+            verdictCard = verdictCard,
+            macroTrackingCard = macroCard,
+            actionSummary = if (reply.actions.isEmpty()) {
+                "✓ AI coach reply · no local actions"
+            } else {
+                "✓ AI coach reply + ${reply.actions.size} action(s)"
+            }
+        )
+    }
+
+    private fun buildMacroPayload(
+        profile: UserSettingsEntity,
+        progress: ToolDailyProgressResult
+    ): MacroTrackingPayload = MacroTrackingPayload(
+        targetCalories = profile.getEffectiveTargetCalories(),
+        consumedCalories = progress.caloriesConsumed,
+        consumedProtein = progress.proteinConsumed,
+        targetProtein = profile.getEffectiveTargetProtein(),
+        consumedCarbs = progress.carbsConsumed,
+        targetCarbs = profile.getEffectiveTargetCarbs(),
+        consumedFat = progress.fatConsumed,
+        targetFat = profile.getEffectiveTargetFat(),
+        stackingScore = progress.stackingScore
+    )
+
+    private suspend fun buildVerdict(message: String): FoodSafetyVerdict? {
+        val grams = extractGrams(message, defaultGrams = 150)
+        val food = safeTool { toolRegistry.queryFoodDatabase(message) }.orEmpty().firstOrNull()
+            ?: return null
+        val portion = PortionCalculator.analyze(food, grams)
+        return FoodSafetyVerdict(
+            foodName = food.nameEn,
+            risk = portion.risk,
+            primaryFodmapSubgroup = food.primaryFodmapSubgroup,
+            safePortionGrams = food.greenMaxGrams,
+            amberCutoffGrams = food.amberMaxGrams,
+            rationale = food.notes ?: "Monash verified whole food."
+        )
+    }
+
+    private suspend fun executeGrokActions(
+        actions: List<GrokCoachAction>,
+        sanitized: String
+    ): List<String> {
+        if (actions.isEmpty()) return listOf("none needed")
+
+        val applied = mutableListOf<String>()
+        val fridge = safeTool { toolRegistry.queryFridge() }.orEmpty()
+        val fridgeNames = fridge.map { normalize(it.name) }
+        val fridgeOnly = containsAny(
+            normalize(sanitized),
+            "fridge", "frigo", "pantry", "garde-manger", "inventory"
+        )
+        val today = getTodayDate()
+
+        for (action in actions.take(8)) {
+            when (action.type) {
+                GrokActionType.REPLACE_PLAN -> {
+                    val planned = safeTool { toolRegistry.buildPlanFromFridge(today) }.orEmpty()
+                    applied += if (planned.isEmpty()) {
+                        "plan skipped (pantry empty)"
+                    } else {
+                        "rebuilt ${planned.size} meals from pantry"
+                    }
+                    continue
+                }
+                GrokActionType.UNKNOWN -> {
+                    applied += "unknown action skipped"
+                    continue
+                }
+                else -> Unit
+            }
+
+            val name = (action.foodName ?: action.name)?.trim().orEmpty()
+            if (name.isBlank() || name.length > 80) {
+                applied += "unnamed action skipped"
+                continue
+            }
+            if (!actionAllowed(name, action.type, fridgeOnly, fridgeNames)) {
+                applied += "$name skipped (not low-FODMAP/pantry-safe)"
+                continue
+            }
+
+            when (action.type) {
+                GrokActionType.ADD_GROCERY -> {
+                    val quantity = action.quantity?.takeIf { it.isNotBlank() }
+                        ?: "${action.grams ?: 100}g"
+                    safeTool { toolRegistry.addGroceryItem(name, quantity) }
+                    applied += "$name → grocery"
+                }
+                GrokActionType.ADD_FRIDGE -> {
+                    val grams = action.grams ?: parseQuantityGrams(action.quantity) ?: 200
+                    safeTool { toolRegistry.addFridgeItem(name, grams) }
+                    applied += "$name → pantry"
+                }
+                GrokActionType.ADD_MEAL, GrokActionType.LOG_MEAL -> {
+                    val grams = action.grams ?: 150
+                    val macro = safeTool { estimateFoodMacros(name, grams) }
+                    if (macro == null) {
+                        applied += "$name macro lookup failed"
+                        continue
+                    }
+                    val mealNumber = mealNumberFrom(action.mealType)
+                    val mealType = action.mealType?.takeIf { it.isNotBlank() } ?: "Meal $mealNumber"
+                    val date = action.date?.takeIf { it.isNotBlank() } ?: today
+                    safeTool {
+                        toolRegistry.logMealDirectly(
+                            date = date,
+                            mealNumber = mealNumber,
+                            mealName = mealType,
+                            foodName = "$name (${grams}g)",
+                            grams = grams,
+                            calories = macro.calories,
+                            protein = macro.protein,
+                            carbs = macro.carbs,
+                            fat = macro.fat,
+                            risk = macro.risk
+                        )
+                    }
+                    applied += "$name → $mealType log"
+                }
+                else -> Unit
+            }
+        }
+
+        return applied.ifEmpty { listOf("none needed") }
+    }
+
+    private suspend fun actionAllowed(
+        name: String,
+        type: GrokActionType,
+        fridgeOnly: Boolean,
+        fridgeNames: List<String>
+    ): Boolean {
+        val known = safeTool { toolRegistry.queryFoodDatabase(name) }.orEmpty()
+        if (FodmapClassifier.classify(name, known).risk == FodmapRisk.RED) return false
+        if (fridgeOnly && (type == GrokActionType.ADD_MEAL || type == GrokActionType.LOG_MEAL)) {
+            val requested = normalize(name)
+            return fridgeNames.any { it.contains(requested) || requested.contains(it) }
+        }
+        return true
+    }
+
+    private fun mealNumberFrom(mealType: String?): Int {
+        val value = normalize(mealType.orEmpty())
+        return when {
+            containsAny(value, "breakfast", "petit dejeuner", "morning") -> 1
+            containsAny(value, "snack", "collation", "gouter", "pre-workout") -> 3
+            containsAny(value, "dinner", "diner", "evening", "souper") -> 4
+            containsAny(value, "lunch", "dejeuner", "midi") -> 2
+            else -> 1
+        }
+    }
+
+    private fun parseQuantityGrams(quantity: String?): Int? =
+        quantity?.let { Regex("\\d+").find(it)?.value?.toIntOrNull() }
 }

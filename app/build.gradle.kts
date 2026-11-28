@@ -5,6 +5,9 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+fun quote(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
     namespace = "com.fodmapbulk.app"
     compileSdk = 35
@@ -16,6 +19,51 @@ android {
         versionCode = 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Optional cloud-provider defaults. Never hardcode secrets in source; put values in
+        // gitignored local.properties. Ollama is the free default (local/LAN server).
+        buildConfigField(
+            "String",
+            "AI_PROVIDER",
+            quote(
+                project.findProperty("ai.provider")?.toString()
+                    ?: project.findProperty("grok.provider")?.toString()
+                    ?: "ollama"
+            )
+        )
+        buildConfigField(
+            "String",
+            "AI_MODEL",
+            quote(
+                project.findProperty("ai.model")?.toString()
+                    ?: project.findProperty("grok.model")?.toString()
+                    ?: "gpt-oss:20b"
+            )
+        )
+        buildConfigField(
+            "String",
+            "AI_BASE_URL",
+            quote(
+                project.findProperty("ai.base.url")?.toString()
+                    ?: project.findProperty("grok.base.url")?.toString()
+                    ?: "http://localhost:11434/v1/"
+            )
+        )
+        buildConfigField(
+            "String",
+            "AI_API_KEY",
+            quote(
+                project.findProperty("ai.api.key")?.toString()
+                    ?: project.findProperty("grok.api.key")?.toString()
+                    ?: ""
+            )
+        )
+        // Off by default: no timeout while no local server is running. In-app toggle enables it.
+        buildConfigField(
+            "Boolean",
+            "AI_ENABLED",
+            (project.findProperty("ai.enabled")?.toString()?.toBoolean() ?: false).toString()
+        )
     }
 
     buildTypes {
@@ -86,6 +134,8 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     testImplementation("junit:junit:4.13.2")
+    // Real org.json for local JVM tests (android.jar ships stubs that throw).
+    testImplementation("org.json:json:20180813")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))

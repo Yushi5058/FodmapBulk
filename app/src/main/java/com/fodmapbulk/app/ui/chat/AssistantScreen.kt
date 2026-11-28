@@ -30,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fodmapbulk.app.FodmapBulkApp
+import com.fodmapbulk.app.data.remote.AiProvider
+import com.fodmapbulk.app.data.repository.AiConfigStore
+import com.fodmapbulk.app.data.repository.GrokRepository
+import com.fodmapbulk.app.domain.assistant.AiSafetyGuard
 import com.fodmapbulk.app.domain.assistant.AssistantBrain
 import com.fodmapbulk.app.domain.assistant.AssistantMessage
 import com.fodmapbulk.app.domain.assistant.FoodSafetyVerdict
@@ -74,20 +80,23 @@ import com.fodmapbulk.app.ui.theme.FodmapRed
 @Composable
 fun AssistantScreen(
     viewModel: AssistantViewModel = viewModel(
-        factory = AssistantViewModel.Factory(
-            AssistantBrain(
-                ToolRegistry(
-                    foodDao = FodmapBulkApp.container.database.foodDao(),
-                    openFoodFactsApi = FodmapBulkApp.container.openFoodFactsApi,
-                    mealLogDao = FodmapBulkApp.container.mealLogDao,
-                    groceryRepository = FodmapBulkApp.container.groceryRepository,
-                    dayPlanDao = FodmapBulkApp.container.dayPlanDao,
-                    mealPlanRepository = FodmapBulkApp.container.mealPlanRepository,
-                    userSettingsDao = FodmapBulkApp.container.userSettingsDao
-                )
-            ),
-            FodmapBulkApp.container.mealPlanRepository
-        )
+        factory = run {
+            val aiConfigStore = AiConfigStore(FodmapBulkApp.instance.applicationContext)
+            val toolRegistry = ToolRegistry(
+                foodDao = FodmapBulkApp.container.database.foodDao(),
+                openFoodFactsApi = FodmapBulkApp.container.openFoodFactsApi,
+                mealLogDao = FodmapBulkApp.container.mealLogDao,
+                groceryRepository = FodmapBulkApp.container.groceryRepository,
+                dayPlanDao = FodmapBulkApp.container.dayPlanDao,
+                mealPlanRepository = FodmapBulkApp.container.mealPlanRepository,
+                userSettingsDao = FodmapBulkApp.container.userSettingsDao
+            )
+            AssistantViewModel.Factory(
+                AssistantBrain(toolRegistry, GrokRepository(aiConfigStore), aiConfigStore, AiSafetyGuard),
+                FodmapBulkApp.container.mealPlanRepository,
+                aiConfigStore
+            )
+        }
     )
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -96,7 +105,7 @@ fun AssistantScreen(
     val suggestions = listOf(
         "Can I eat 200g potatoes with 2 cans of tuna and olive oil?",
         "What are my daily macros today?",
-        "Generate my grocery list for tomorrow's plan",
+        "Generate my kitchen shopping list for tomorrow's plan",
         "Scan barcode 3033490004543",
         "Why is sourdough low-FODMAP?"
     )
@@ -128,24 +137,47 @@ fun AssistantScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = "FodmapBulk AI Assistant",
+                        text = "FodmapBulk Coach",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Autonomous Lean Bulk Coach • 2,900 kcal • Phase 1",
+                        text = "Low-FODMAP meal planning • profile targets",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            IconButton(onClick = viewModel::openApiKeyDialog) {
-                Icon(
-                    Icons.Default.Key,
-                    contentDescription = "BYOK Gemini Key",
-                    tint = if (state.apiKey.isNotBlank()) FodmapGreen else MaterialTheme.colorScheme.onSurfaceVariant
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val chipLabel = if (state.aiStatus.startsWith("Offline", ignoreCase = true)) {
+                    "Offline coach"
+                } else {
+                    state.aiStatus.substringBefore(" · ")
+                }
+                AssistChip(
+                    onClick = viewModel::openProviderDialog,
+                    label = { Text(text = chipLabel, fontSize = 11.sp) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.Psychology,
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
                 )
+                Spacer(modifier = Modifier.width(4.dp))
+                IconButton(onClick = viewModel::openProviderDialog) {
+                    Icon(
+                        Icons.Default.Key,
+                        contentDescription = "AI provider settings",
+                        tint = if (chipLabel == "Offline coach") {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            FodmapGreen
+                        }
+                    )
+                }
             }
         }
 
@@ -255,33 +287,100 @@ fun AssistantScreen(
         }
     }
 
-    if (state.showApiKeyDialog) {
+    if (state.showProviderDialog) {
+        var tempProvider by remember { mutableStateOf(state.aiProvider) }
+        var tempBaseUrl by remember { mutableStateOf(state.baseUrl) }
+        var tempModel by remember { mutableStateOf(state.model) }
         var tempKey by remember { mutableStateOf(state.apiKey) }
+        var tempEnabled by remember { mutableStateOf(state.aiEnabled) }
+
         AlertDialog(
-            onDismissRequest = viewModel::closeApiKeyDialog,
-            title = { Text("BYOK: Google AI Studio / Gemini Key") },
+            onDismissRequest = viewModel::closeProviderDialog,
+            title = { Text("AI provider") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Optional: Add your own Gemini API key for hybrid cloud intelligence. If omitted or offline, the app operates 100% locally via its clinical engine.",
+                        text = when (tempProvider) {
+                            AiProvider.OLLAMA ->
+                                "Ollama is free and local/LAN. Use http://10.0.2.2:11434/v1/ in the emulator " +
+                                    "or your computer's LAN IP on a phone. No API key needed."
+                            AiProvider.XAI ->
+                                "xAI Grok is paid and needs an API key plus account credits."
+                            AiProvider.CUSTOM ->
+                                "Any OpenAI-compatible /v1 endpoint you control. Key optional."
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AiProvider.entries.forEach { provider ->
+                            FilterChip(
+                                selected = tempProvider == provider,
+                                onClick = {
+                                    tempProvider = provider
+                                    tempModel = AiConfigStore.providerDefaultModel(provider)
+                                    tempBaseUrl = AiConfigStore.providerDefaultBaseUrl(provider)
+                                    if (provider != AiProvider.XAI) tempKey = ""
+                                },
+                                label = { Text(provider.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
                     OutlinedTextField(
-                        value = tempKey,
-                        onValueChange = { tempKey = it },
-                        label = { Text("Gemini API Key") },
+                        value = tempBaseUrl,
+                        onValueChange = { tempBaseUrl = it },
+                        label = { Text("Base URL") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = tempModel,
+                        onValueChange = { tempModel = it },
+                        label = { Text("Model") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    if (tempProvider != AiProvider.OLLAMA) {
+                        OutlinedTextField(
+                            value = tempKey,
+                            onValueChange = { tempKey = it },
+                            label = {
+                                Text(
+                                    if (tempProvider == AiProvider.XAI) "Grok API key" else "API key (optional)"
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(checked = tempEnabled, onCheckedChange = { tempEnabled = it })
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Use cloud coach when reachable", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(
+                        text = "Offline coach always works if the provider is unreachable. Settings stay on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = { viewModel.setApiKey(tempKey) }) {
-                    Text("Save Key")
+                Button(
+                    onClick = {
+                        viewModel.saveAiSettings(
+                            provider = tempProvider,
+                            baseUrl = tempBaseUrl,
+                            model = tempModel,
+                            apiKey = tempKey,
+                            enabled = tempEnabled
+                        )
+                    }
+                ) {
+                    Text("Save")
                 }
             },
             dismissButton = {
-                TextButton(onClick = viewModel::closeApiKeyDialog) {
+                TextButton(onClick = viewModel::closeProviderDialog) {
                     Text("Cancel")
                 }
             }

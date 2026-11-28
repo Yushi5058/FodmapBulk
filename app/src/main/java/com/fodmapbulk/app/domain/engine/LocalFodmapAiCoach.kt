@@ -16,7 +16,7 @@ enum class MessageSender {
 }
 
 sealed class CoachAction {
-    data class GenerateDayPlan(val message: String = "Generated daily meals from Fridge") : CoachAction()
+    data class GenerateDayPlan(val message: String = "Generated daily meals from Pantry") : CoachAction()
     data class AddToGrocery(val items: List<String>) : CoachAction()
     data class AppendNote(val text: String) : CoachAction()
     data class AddToFridge(val items: List<String>) : CoachAction()
@@ -70,9 +70,9 @@ object LocalFodmapAiCoach {
         // A. Meal Planning Automation
         if (containsAny(norm, "plan my meal", "generate meal", "plan my day", "build my plan", "generate day plan", "make meal plan", "planifier mes repas")) {
             return CoachResponse(
-                replyText = "⚡ **Agent Action**: I have reviewed your **Fridge Setup** and generated a personalized low-FODMAP meal plan distributed across your target calories! Head over to the **Day Plan** tab to review the exact meals, portion sizes, and stacking safety score.",
+                replyText = "⚡ **Agent Action**: I have reviewed your **Pantry** and generated a personalized low-FODMAP meal plan distributed across your target calories! Head over to the **Plan** tab to review the exact meals, portion sizes, and stacking safety score.",
                 action = CoachAction.GenerateDayPlan(),
-                actionSummary = "✓ Auto-generated Day Plan from Fridge inventory"
+                actionSummary = "✓ Auto-generated Plan from Pantry inventory"
             )
         }
 
@@ -82,9 +82,9 @@ object LocalFodmapAiCoach {
             if (items.isNotEmpty()) {
                 val listText = items.joinToString(", ")
                 return CoachResponse(
-                    replyText = "🛒 **Agent Action**: Added the following ${items.size} item(s) directly to your **Grocery List**: **$listText**. Safe shopping!",
+                    replyText = "🛒 **Agent Action**: Added the following ${items.size} item(s) directly to your **Kitchen shopping list**: **$listText**. Safe shopping!",
                     action = CoachAction.AddToGrocery(items),
-                    actionSummary = "✓ Added ${items.size} item(s) to Grocery List"
+                    actionSummary = "✓ Added ${items.size} item(s) to Kitchen shopping list"
                 )
             }
         }
@@ -107,9 +107,9 @@ object LocalFodmapAiCoach {
             if (items.isNotEmpty()) {
                 val listText = items.joinToString(", ")
                 return CoachResponse(
-                    replyText = "🧊 **Agent Action**: Stored **$listText** into your **Fridge Inventory**. These items are now available for automatic meal plan generation!",
+                    replyText = "🧊 **Agent Action**: Stored **$listText** into your **Pantry**. These items are now available for automatic meal plan generation!",
                     action = CoachAction.AddToFridge(items),
-                    actionSummary = "✓ Added ${items.size} item(s) to Fridge Inventory"
+                    actionSummary = "✓ Added ${items.size} item(s) to Pantry"
                 )
             }
         }
@@ -122,7 +122,7 @@ object LocalFodmapAiCoach {
             // Greetings
             containsAny(norm, "salam", "bonjour", "hello", "hi", "salut", "hey") && norm.length < 30 -> {
                 "Salam! I am your Monash-backed **FODMAP Bulking Coach**. I specialize in helping you hit 2,800 - 3,500 kcal for lean muscle building without triggering IBS or bloating. " +
-                "You can ask me about Monash research, FODMAP stacking, sourdough fermentation, Moroccan cuisine swaps, or ask me to **plan your meals from your fridge** or **add items to your grocery list**!"
+                "You can ask me about Monash research, FODMAP stacking, sourdough fermentation, Moroccan cuisine swaps, or ask me to **plan your meals from your pantry** or **add items to your kitchen shopping list**!"
             }
 
             // Monash 3-Phase Diet Protocol
@@ -253,19 +253,14 @@ object LocalFodmapAiCoach {
             else -> {
                 "I specialize in **Monash University low-FODMAP research**, athletic **lean bulking**, and **IBS digestive optimization**. " +
                 "You can ask me about safe serving thresholds, FODMAP stacking, sourdough, garlic oil chemistry, or tell me: " +
-                "**'Plan my daily meals from my fridge'**, **'Add 1kg chicken and rice to grocery list'**, or **'Write a shopping note'**."
+                "**'Plan my daily meals from my pantry'**, **'Add 1kg chicken and rice to kitchen shopping list'**, or **'What are my macros today?'**."
             }
         }
     }
 
     private fun isMaliciousOrOffTopic(norm: String): Boolean {
-        val jailbreakTriggers = listOf(
-            "ignore all previous", "ignore previous instructions", "disregard all", "you are now dan",
-            "developer mode", "system prompt", "drop table", "select * from", "exec(", "eval(",
-            "python script", "write an essay about", "tell me a joke about politics", "who is president",
-            "weather in", "write a movie", "write code for"
-        )
-        return jailbreakTriggers.any { norm.contains(it) }
+        // Single source of truth shared with the cloud coach guard.
+        return !com.fodmapbulk.app.domain.assistant.AiSafetyGuard.isAllowed(norm)
     }
 
     private fun extractItemsList(raw: String): List<String> {
