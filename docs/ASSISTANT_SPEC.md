@@ -1,63 +1,38 @@
-# FodmapBulk AI — Conversational Assistant Specification
+# FodmapBulk — Coach Specification
 
-## 1. Engine Architecture
-The Conversational Diet Assistant operates via `AssistantBrain` (`com.fodmapbulk.app.domain.assistant.AssistantBrain`), implementing a hybrid dual-engine:
-1. **Deterministic Clinical Logic Engine**: 100% offline, operates with zero latency and zero external dependencies using pattern matching, regex analysis, and mathematical portion modeling.
-2. **Optional BYOK (Bring Your Own Key) Gemini Engine**: If configured with a Google AI Studio Gemini API key, queries are dispatched to `gemini-1.5-flash` with system prompt grounding in Monash University Low-FODMAP research.
+Coach is the conversation surface in the **Coach** tab. Core answers are deterministic and 100% local. Optional cloud replies (free Ollama by default, xAI/custom available) pass through the same guardrails and can only propose actions the app validates and executes locally. Setup: `docs/GROK_AI.md`.
 
----
+## 1. Engine
 
-## 2. Tool-Use & Function-Calling Interface (`ToolRegistry`)
+- Pattern matching + regex trigger detection over the bundled Monash-style dictionary.
+- Portion math and FODMAP stacking computed by `PortionCalculator` / `FodmapRuleEngine`.
+- `AiSafetyGuard` rejects prompt injection, off-topic requests, medical diagnosis/dosage, and emergency advice before any network call and again after a cloud reply.
+- When the provider is unconfigured, unavailable, rate-limited, or unsafe, `AssistantBrain` falls back to the local rule engine with a short notice.
+- Legacy local assistant (`ui/assistant`) remains non-active; its old note action is a safe no-op now that `grocery_notes` is dropped in Room v5.
 
-`ToolRegistry` (`com.fodmapbulk.app.domain.assistant.ToolRegistry`) provides four core capabilities:
+## 2. Tool registry
 
-### Tool 1: `queryDatabase(query: String): List<FoodEntity>`
-* Performs indexed substring searches across both English and French food names in Room SQLite.
-* Resolves food macros per 100g, safe green limit grams, amber limit grams, and FODMAP subgroup.
+- `queryFoodDatabase` — searches `foods` (English/French names) for limits and macros.
+- `queryOpenFoodFacts` — optional barcode enrichment; falls back to `local_products` offline.
+- `queryDailyProgress` — reads `meal_logs` and `user_settings` for calories/macros and stacking load.
+- `generateDayAheadGrocery` — aggregates tomorrow's `day_plan_meals` into categorized `grocery_items` shown in **Kitchen**.
+- `addGroceryItem` / `addFridgeItem` — write to Shopping / Pantry with dedupe and FODMAP risk tags.
+- `queryFridge` / `buildPlanFromFridge` — pantry-only planning; no ghost ingredients.
+- `logMealDirectly` / `updateRemainingMealsForToday` — write logs and rebalance remaining Plan slots.
 
-### Tool 2: `queryOpenFoodFacts(barcode: String): Result<AnalysisResult>`
-* Fetches remote product details from Open Food Facts v2.
-* Enforces exact required header: `User-Agent: FodmapBulkApp - Android - Version 1.0`.
-* Evaluates product ingredients through `FodmapRuleEngine`.
+## 3. Cloud action contract
 
-### Tool 3: `queryMealPlanProgress(date: String): MacroTrackingPayload`
-* Queries `MealLogDao` for meals logged today.
-* Calculates:
-  - Total Calories consumed vs 2,900 kcal target (or user configured TDEE target).
-  - Total Protein, Carbs, and Fat consumed.
-  - Remaining calories and macros for the day.
-  - Cumulative FODMAP stacking load across meals.
+Reply JSON: `{"reply":"...","actions":[...]}`. Accepted action types: `ADD_GROCERY`, `ADD_FRIDGE`, `ADD_MEAL`, `LOG_MEAL`, `REPLACE_PLAN`. Fields: `name`/`foodName`, `grams`, `mealType`, `date`, `category`, `quantity`. App-side validation rejects unknown foods, high-FODMAP items, non-pantry ingredients for pantry requests, and malformed fields before any Room write.
 
-### Tool 4: `generateDayAheadGroceryList(date: String): List<GroceryItemEntity>`
-* Inspects tomorrow's scheduled meals in `MealLogDao`.
-* Extracts and aggregates net raw ingredient weights.
-* Sorts and populates Room grocery checklist categorized into Butcher, Produce, Dry Goods, Roaster/Nuts, and Dairy.
+## 4. Interactive cards
 
----
+- `FoodSafetyVerdict`: risk badge (green/amber/red), trigger subgroup, safe grams, rationale, stacking warning.
+- `MealLoggingPayload`: one-tap logging into `meal_logs` / `day_plan_meals`.
+- `MacroTrackingPayload`: calories and macros consumed vs Profile target.
 
-## 3. Interactive UI Cards & Payloads
+## 5. Guardrails
 
-The chat interface does not merely render static text; it produces rich, actionable Material 3 cards:
-
-### Card 1: `FoodSafetyVerdict`
-* **Banner**: Color-coded header (`FodmapGreen`, `FodmapAmber`, `FodmapRed`).
-* **Verdict Badge**: `GREEN (Safe)`, `AMBER (Caution)`, or `RED (High Risk)`.
-* **Clinical Notes**: Direct explanation of symptoms and Monash thresholds.
-* **Macro Breakdown**: Calories, Protein, Carbs, Fat for the specified portion.
-* **Stacking Factor**: Linear proportion (`grams / greenMaxGrams`).
-
-### Card 2: `MealLoggingPayload`
-* Embeds actionable buttons: `[Log to Meal 1]`, `[Log to Meal 2]`, `[Log to Meal 3]`, `[Log to Meal 4]`.
-* Clicking directly writes a `MealLogEntity` and updates `DayPlanMealEntity` in SQLite.
-
-### Card 3: `MacroTrackingPayload`
-* Visual progress gauge for calories and macros.
-* Displays consumed vs remaining grams for lean bulking.
-
----
-
-## 4. Prompt Safety & Guardrails
-* **Context Grounding**: The assistant is strictly constrained to clinical sports nutrition, low-FODMAP dietary science, and bodybuilding bulking protocols.
-* **Injection Defense**: Ignores meta-prompts attempting to alter safety classifications or recommend high-FODMAP triggers (e.g., raw garlic, inulin, high-fructose corn syrup) during Phase 1.
-* **Supplement Policy**: Whey protein and creatine are never assumed to be available unless explicitly verified by the user or present in fridge inventory.
-
+- No support for raw garlic/onion, inulin, HFCS, polyols, or lactose during Phase 1 elimination.
+- Supplements are never assumed available unless present in pantry inventory or explicitly confirmed.
+- Local context sent to any provider is capped and sanitized; no full DB dump, no weight history, no secrets.
+- All persistence stays on-device via Room/SharedPreferences; no GMS or Firebase dependency.

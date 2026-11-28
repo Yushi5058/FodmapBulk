@@ -1,4 +1,6 @@
-# FodmapBulk AI — Clinical FODMAP Rules & Lean Bulking
+# FodmapBulk — Clinical FODMAP Rules & Lean Bulking
+
+Rules below are evaluated locally by `FodmapRuleEngine` / `FodmapClassifier` and shown as GREEN/AMBER/RED tags across the app: **Coach** answers, **Plan** meals, **Kitchen** shopping and pantry rows, **Database** barcode/OCR results. No cloud service is required; Room v5 stores the reference data and weight history offline.
 
 ## 1. Monash University Elimination Protocol (Phase 1)
 * **Duration**: 2 to 6 weeks strictly eliminating fermentable short-chain carbohydrates (Oligosaccharides, Disaccharides, Monosaccharides, Polyols).
