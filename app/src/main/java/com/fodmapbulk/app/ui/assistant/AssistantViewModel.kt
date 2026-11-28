@@ -6,7 +6,6 @@ import com.fodmapbulk.app.FodmapBulkApp
 import com.fodmapbulk.app.data.local.DayPlanMealEntity
 import com.fodmapbulk.app.data.local.FridgeItemEntity
 import com.fodmapbulk.app.data.local.GroceryItemEntity
-import com.fodmapbulk.app.data.local.GroceryNoteEntity
 import com.fodmapbulk.app.domain.engine.ChatMessage
 import com.fodmapbulk.app.domain.engine.CoachAction
 import com.fodmapbulk.app.domain.engine.LocalFodmapAiCoach
@@ -26,7 +25,7 @@ data class AssistantUiState(
     val messages: List<ChatMessage> = listOf(
         ChatMessage(
             sender = MessageSender.AI_COACH,
-            text = "Salam! I am your Monash-backed **FODMAP Bulking Coach & Agent**. I can answer clinical IBS questions, provide Moroccan bulking recipes, and **execute tasks** like building your meal plan from your fridge or updating your grocery list!"
+            text = "Salam! I am your Monash-backed **FODMAP Bulking Coach & Agent**. I can answer clinical IBS questions, provide Moroccan bulking recipes, and **execute tasks** like building your meal plan from your pantry or updating your kitchen shopping list!"
         )
     ),
     val inputText: String = "",
@@ -121,21 +120,9 @@ class AssistantViewModel : ViewModel() {
                 }
             }
 
-            is CoachAction.AppendNote -> {
-                val current = container.groceryDao.getNote(1)
-                val newContent = if (current != null) {
-                    "${current.markdownContent}\n- [ ] ${action.text}"
-                } else {
-                    "# Notes\n- [ ] ${action.text}"
-                }
-                container.groceryDao.saveNote(
-                    GroceryNoteEntity(
-                        id = 1,
-                        title = current?.title ?: "Shopping Notes",
-                        markdownContent = newContent
-                    )
-                )
-            }
+            // Notes were removed in v1 (grocery_notes table dropped).
+            // Legacy coach prompts that request a note are ignored safely.
+            is CoachAction.AppendNote -> Unit
 
             is CoachAction.AddToFridge -> {
                 for (item in action.items) {

@@ -144,7 +144,7 @@ fun DayPlanScreen(
             Tab(
                 selected = state.selectedTab == 1,
                 onClick = { viewModel.selectTab(1) },
-                text = { Text("Fridge (${fridgeItems.size})", fontSize = 12.sp) }
+                text = { Text("Pantry (${fridgeItems.size})", fontSize = 12.sp) }
             )
             Tab(
                 selected = state.selectedTab == 2,
@@ -420,7 +420,7 @@ private fun TrackerAndMealsContent(
             }
         }
 
-        // Action Buttons: Generate from Fridge & Add Food
+        // Action Buttons: Generate from Pantry & Add Food
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -433,7 +433,7 @@ private fun TrackerAndMealsContent(
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Build Plan from Fridge", fontSize = 12.sp)
+                    Text("Build Plan from Pantry", fontSize = 12.sp)
                 }
 
                 OutlinedButton(
@@ -509,7 +509,7 @@ private fun TrackerAndMealsContent(
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = if (fridgeCount > 0) "Tap 'Build Plan from Fridge' to auto-generate a $targetCalories kcal lean bulk plan!" else "Add ingredients to your Fridge inventory first.",
+                            text = if (fridgeCount > 0) "Tap 'Build Plan from Pantry' to auto-generate a $targetCalories kcal lean bulk plan!" else "Add ingredients to your Pantry first.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -751,12 +751,12 @@ private fun FridgeSetupContent(
             ) {
                 Column {
                     Text(
-                        text = "Fridge Inventory & Pantry",
+                        text = "Pantry",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "The Day Planner builds meals exclusively using items listed here.",
+                        text = "The planner builds meals exclusively using items listed here.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -780,9 +780,9 @@ private fun FridgeSetupContent(
                     ) {
                         Icon(Icons.Default.Kitchen, contentDescription = null, modifier = Modifier.size(48.dp))
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Your fridge is empty!", fontWeight = FontWeight.Bold)
+                        Text("Your pantry is empty!", fontWeight = FontWeight.Bold)
                         Text(
-                            text = "Add staples like Jasmine Rice, Chicken Breast, Eggs, Olive Oil, or Oats so the AI and Day Planner can build your meals.",
+                            text = "Add staples like Jasmine Rice, Chicken Breast, Eggs, Olive Oil, or Oats so the AI and planner can build your meals.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -987,7 +987,7 @@ private fun AddMealDialog(
 
                 if (fridgeItems.isNotEmpty()) {
                     Text(
-                        text = "Quick pick from Fridge:",
+                        text = "Quick pick from Pantry:",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -1091,7 +1091,7 @@ private fun AddFridgeItemDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Item to Fridge", fontWeight = FontWeight.Bold) },
+        title = { Text("Add Item to Pantry", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -1131,7 +1131,7 @@ private fun AddFridgeItemDialog(
                 },
                 enabled = name.isNotBlank()
             ) {
-                Text("Add to Fridge")
+                Text("Add to Pantry")
             }
         },
         dismissButton = {

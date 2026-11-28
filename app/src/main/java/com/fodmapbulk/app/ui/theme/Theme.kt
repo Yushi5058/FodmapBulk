@@ -1,7 +1,6 @@
 package com.fodmapbulk.app.ui.theme
 
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -28,7 +27,9 @@ private val DarkColorScheme = darkColorScheme(
     surface = SurfaceDark,
     onSurface = OnSurfaceDark,
     surfaceVariant = SurfaceVariantDark,
-    onSurfaceVariant = OnSurfaceVariantDark
+    onSurfaceVariant = OnSurfaceVariantDark,
+    outline = SecondaryDark,
+    outlineVariant = SecondaryContainerDark
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -49,13 +50,15 @@ private val LightColorScheme = lightColorScheme(
     surface = SurfaceLight,
     onSurface = OnSurfaceLight,
     surfaceVariant = SurfaceVariantLight,
-    onSurfaceVariant = OnSurfaceVariantLight
+    onSurfaceVariant = OnSurfaceVariantLight,
+    outline = SecondaryLight,
+    outlineVariant = SecondaryContainerLight
 )
 
 @Composable
 fun FodmapBulkTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false, // Preserve bespoke brand palette on all devices
+    darkTheme: Boolean = true, // Dark by default; light remains available for explicit callers.
+    dynamicColor: Boolean = false, // Keep the bespoke teal/gray palette on every device.
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {

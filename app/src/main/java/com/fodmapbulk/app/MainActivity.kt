@@ -3,24 +3,20 @@ package com.fodmapbulk.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.Kitchen
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +48,7 @@ import com.fodmapbulk.app.ui.hub.HubScreen
 import com.fodmapbulk.app.ui.lookup.LookupScreen
 import com.fodmapbulk.app.ui.navigation.Screen
 import com.fodmapbulk.app.ui.planner.DayPlanScreen
+import com.fodmapbulk.app.ui.progress.ProgressScreen
 import com.fodmapbulk.app.ui.scanner.ScannerScreen
 import com.fodmapbulk.app.ui.settings.SettingsScreen
 import com.fodmapbulk.app.ui.theme.FodmapBulkTheme
@@ -78,6 +74,7 @@ private fun FodmapBulkAppContent() {
         Screen.DayPlan,
         Screen.Grocery,
         Screen.Scanner,
+        Screen.Progress,
         Screen.Settings
     )
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -92,16 +89,16 @@ private fun FodmapBulkAppContent() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "FodmapBulk AI",
+                            text = "FodmapBulk",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Surface(
-                            color = FodmapGreen.copy(alpha = 0.2f),
+                            color = FodmapGreen.copy(alpha = 0.18f),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(
-                                text = "Phase 1 Elimination",
+                                text = "Low FODMAP",
                                 color = FodmapGreen,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -111,16 +108,13 @@ private fun FodmapBulkAppContent() {
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            navController.navigate(Screen.Budget.route) {
-                                launchSingleTop = true
-                            }
-                        }
-                    ) {
+                    IconButton(onClick = {
+                        navController.navigate(Screen.Budget.route) { launchSingleTop = true }
+                    }) {
                         Icon(
                             imageVector = Icons.Default.AttachMoney,
-                            contentDescription = "Budget Tracker"
+                            contentDescription = "Budget",
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 },
@@ -135,9 +129,10 @@ private fun FodmapBulkAppContent() {
                     val icon = when (screen) {
                         Screen.Chat -> Icons.Default.Psychology
                         Screen.DayPlan -> Icons.Default.Restaurant
-                        Screen.Grocery -> Icons.Default.ShoppingCart
-                        Screen.Scanner -> Icons.Default.Search
-                        Screen.Settings -> Icons.Default.Settings
+                        Screen.Grocery -> Icons.Default.Kitchen
+                        Screen.Scanner -> Icons.Default.QrCodeScanner
+                        Screen.Progress -> Icons.Default.ShowChart
+                        Screen.Settings -> Icons.Default.Person
                         else -> Icons.Default.Psychology
                     }
 
@@ -155,13 +150,14 @@ private fun FodmapBulkAppContent() {
                         icon = {
                             Icon(
                                 imageVector = icon,
-                                contentDescription = screen.title
+                                contentDescription = screen.title,
+                                modifier = Modifier.size(18.dp)
                             )
                         },
                         label = {
                             Text(
                                 text = screen.title,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -183,6 +179,7 @@ private fun FodmapBulkAppContent() {
             composable("plan") { DayPlanScreen() }
             composable(Screen.Grocery.route) { GroceryScreen() }
             composable(Screen.Lookup.route) { LookupScreen() }
+            composable(Screen.Progress.route) { ProgressScreen() }
             composable(Screen.Settings.route) { SettingsScreen() }
             composable(Screen.Budget.route) { BudgetScreen() }
             composable(Screen.Hub.route) { HubScreen() }

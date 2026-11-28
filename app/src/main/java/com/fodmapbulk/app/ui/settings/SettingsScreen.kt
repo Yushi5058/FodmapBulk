@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fodmapbulk.app.FodmapBulkApp
 import com.fodmapbulk.app.ui.theme.FodmapGreen
@@ -49,6 +49,8 @@ fun SettingsScreen(
     val settings by viewModel.settings.collectAsState()
     val saveMessage by viewModel.saveMessage.collectAsState()
 
+    // Profile is a read-only summary until the user explicitly enters edit mode.
+    var isEditing by remember { mutableStateOf(false) }
     var ageText by remember(settings.age) { mutableStateOf(settings.age.toString()) }
     var gender by remember(settings.gender) { mutableStateOf(settings.gender) }
     var heightText by remember(settings.heightCm) { mutableStateOf(settings.heightCm.toInt().toString()) }
@@ -57,15 +59,19 @@ fun SettingsScreen(
     var goal by remember(settings.goal) { mutableStateOf(settings.goal) }
     var surplusText by remember(settings.surplusCalories) { mutableStateOf(settings.surplusCalories.toString()) }
     var numberOfMeals by remember(settings.numberOfMeals) { mutableIntStateOf(settings.numberOfMeals) }
+    var themeMode by remember(settings.themeMode) { mutableStateOf(settings.themeMode) }
+    var currency by remember(settings.currency) { mutableStateOf(settings.currency) }
+    var units by remember(settings.units) { mutableStateOf(settings.units) }
+    var notificationsEnabled by remember(settings.notificationsEnabled) { mutableStateOf(settings.notificationsEnabled) }
+    var spacingHours by remember(settings.mealSpacingAlertHours) { mutableIntStateOf(settings.mealSpacingAlertHours) }
 
     var activityExpanded by remember { mutableStateOf(false) }
     var goalExpanded by remember { mutableStateOf(false) }
 
-    // Live calculations
-    val age = ageText.toIntOrNull() ?: 25
-    val height = heightText.toFloatOrNull() ?: 178f
-    val weight = weightText.toFloatOrNull() ?: 72f
-    val surplus = surplusText.toIntOrNull() ?: 300
+    val age = ageText.toIntOrNull() ?: settings.age
+    val height = heightText.toFloatOrNull() ?: settings.heightCm
+    val weight = weightText.toFloatOrNull() ?: settings.weightKg
+    val surplus = surplusText.toIntOrNull() ?: settings.surplusCalories
 
     val bmr = if (gender.equals("male", ignoreCase = true)) {
         (10f * weight) + (6.25f * height) - (5f * age) + 5f
@@ -93,6 +99,47 @@ fun SettingsScreen(
     val targetFat = (weight * 0.95f).toInt()
     val targetCarbs = ((targetCalories - (targetProtein * 4) - (targetFat * 9)).coerceAtLeast(400) / 4f).toInt()
 
+    fun saveProfile() {
+        viewModel.updateProfileAndTdee(
+            age = age,
+            gender = gender,
+            heightCm = height,
+            weightKg = weight,
+            activityLevel = activityLevel,
+            goal = goal,
+            surplusCalories = surplus,
+            numberOfMeals = numberOfMeals,
+            themeMode = themeMode,
+            currency = currency,
+            units = units,
+            notificationsEnabled = notificationsEnabled,
+            mealSpacingAlertHours = spacingHours
+        )
+        isEditing = false
+        activityExpanded = false
+        goalExpanded = false
+    }
+
+    fun cancelEditing() {
+        ageText = settings.age.toString()
+        gender = settings.gender
+        heightText = settings.heightCm.toInt().toString()
+        weightText = settings.weightKg.toInt().toString()
+        activityLevel = settings.activityLevel
+        goal = settings.goal
+        surplusText = settings.surplusCalories.toString()
+        numberOfMeals = settings.numberOfMeals
+        themeMode = settings.themeMode
+        currency = settings.currency
+        units = settings.units
+        notificationsEnabled = settings.notificationsEnabled
+        spacingHours = settings.mealSpacingAlertHours
+        activityExpanded = false
+        goalExpanded = false
+        isEditing = false
+        viewModel.clearMessage()
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -100,16 +147,30 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Text(
-                text = "TDEE Calculator & App Settings",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Configure your metabolic targets (TDEE Calculator), number of meals, theme, and units.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Profile",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isEditing) "Edit your metrics and preferences, then Save." else "Read-only summary. Tap Edit to make changes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (isEditing) {
+                    TextButton(onClick = { cancelEditing() }) { Text("Cancel") }
+                    Button(onClick = { saveProfile() }) { Text("Save") }
+                } else {
+                    Button(onClick = { isEditing = true }) { Text("Edit") }
+                }
+            }
         }
 
         saveMessage?.let { msg ->
@@ -129,7 +190,7 @@ fun SettingsScreen(
             }
         }
 
-        // TDEE & Bodybuilding Profile Card
+        // Your Profile: body metrics, quick weight update, always-visible TDEE/macro summary.
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -137,12 +198,42 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "1. TDEE & Calorie Calculator",
+                        text = "Your Profile",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
 
-                    // Gender Selector
+                    // Compact weight quick entry; full weight history lives in the Progress tab.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = weightText,
+                            onValueChange = { weightText = it },
+                            label = { Text("Weight (kg)") },
+                            enabled = isEditing,
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        Button(
+                            onClick = {
+                                viewModel.updateProfileAndTdee(
+                                    age = settings.age,
+                                    gender = settings.gender,
+                                    heightCm = settings.heightCm,
+                                    weightKg = weight,
+                                    activityLevel = settings.activityLevel,
+                                    goal = settings.goal,
+                                    surplusCalories = settings.surplusCalories,
+                                    numberOfMeals = settings.numberOfMeals
+                                )
+                            },
+                            enabled = isEditing && weightText.toFloatOrNull() != null
+                        ) { Text("Update Weight") }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -150,12 +241,14 @@ fun SettingsScreen(
                         FilterChip(
                             selected = gender.equals("male", ignoreCase = true),
                             onClick = { gender = "male" },
+                            enabled = isEditing,
                             label = { Text("Male") },
                             modifier = Modifier.weight(1f)
                         )
                         FilterChip(
                             selected = gender.equals("female", ignoreCase = true),
                             onClick = { gender = "female" },
+                            enabled = isEditing,
                             label = { Text("Female") },
                             modifier = Modifier.weight(1f)
                         )
@@ -169,6 +262,7 @@ fun SettingsScreen(
                             value = ageText,
                             onValueChange = { ageText = it },
                             label = { Text("Age (yrs)") },
+                            enabled = isEditing,
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )
@@ -176,35 +270,29 @@ fun SettingsScreen(
                             value = heightText,
                             onValueChange = { heightText = it },
                             label = { Text("Height (cm)") },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true
-                        )
-                        OutlinedTextField(
-                            value = weightText,
-                            onValueChange = { weightText = it },
-                            label = { Text("Weight (kg)") },
+                            enabled = isEditing,
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )
                     }
 
-                    // Activity Level Dropdown
                     ExposedDropdownMenuBox(
-                        expanded = activityExpanded,
-                        onExpandedChange = { activityExpanded = !activityExpanded }
+                        expanded = activityExpanded && isEditing,
+                        onExpandedChange = { if (isEditing) activityExpanded = !activityExpanded }
                     ) {
                         OutlinedTextField(
                             value = activityLevel.replaceFirstChar { it.uppercase() },
                             onValueChange = {},
                             readOnly = true,
+                            enabled = isEditing,
                             label = { Text("Activity Level") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = activityExpanded) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = activityExpanded && isEditing) },
                             modifier = Modifier
                                 .menuAnchor()
                                 .fillMaxWidth()
                         )
                         ExposedDropdownMenu(
-                            expanded = activityExpanded,
+                            expanded = activityExpanded && isEditing,
                             onDismissRequest = { activityExpanded = false }
                         ) {
                             listOf(
@@ -216,6 +304,7 @@ fun SettingsScreen(
                             ).forEach { (key, display) ->
                                 DropdownMenuItem(
                                     text = { Text(display) },
+                                    enabled = isEditing,
                                     onClick = {
                                         activityLevel = key
                                         activityExpanded = false
@@ -225,10 +314,9 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Goal Dropdown
                     ExposedDropdownMenuBox(
-                        expanded = goalExpanded,
-                        onExpandedChange = { goalExpanded = !goalExpanded }
+                        expanded = goalExpanded && isEditing,
+                        onExpandedChange = { if (isEditing) goalExpanded = !goalExpanded }
                     ) {
                         OutlinedTextField(
                             value = when (goal.lowercase()) {
@@ -240,14 +328,15 @@ fun SettingsScreen(
                             },
                             onValueChange = {},
                             readOnly = true,
+                            enabled = isEditing,
                             label = { Text("Fitness Goal") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = goalExpanded) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = goalExpanded && isEditing) },
                             modifier = Modifier
                                 .menuAnchor()
                                 .fillMaxWidth()
                         )
                         ExposedDropdownMenu(
-                            expanded = goalExpanded,
+                            expanded = goalExpanded && isEditing,
                             onDismissRequest = { goalExpanded = false }
                         ) {
                             listOf(
@@ -258,6 +347,7 @@ fun SettingsScreen(
                             ).forEach { (key, display) ->
                                 DropdownMenuItem(
                                     text = { Text(display) },
+                                    enabled = isEditing,
                                     onClick = {
                                         goal = key
                                         goalExpanded = false
@@ -267,7 +357,6 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Number of Meals selector
                     Text(
                         text = "Number of Daily Meals: $numberOfMeals meals",
                         style = MaterialTheme.typography.titleSmall,
@@ -281,13 +370,13 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = numberOfMeals == num,
                                 onClick = { numberOfMeals = num },
+                                enabled = isEditing,
                                 label = { Text("$num Meals") },
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
 
-                    // Calculated Results Preview
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(8.dp),
@@ -324,89 +413,73 @@ fun SettingsScreen(
                         }
                     }
 
-                    Button(
-                        onClick = {
-                            viewModel.updateProfileAndTdee(
-                                age = age,
-                                gender = gender,
-                                heightCm = height,
-                                weightKg = weight,
-                                activityLevel = activityLevel,
-                                goal = goal,
-                                surplusCalories = surplus,
-                                numberOfMeals = numberOfMeals
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Save Targets & Update Day Planner")
-                    }
-                }
-            }
-        }
-
-        // Appearance & Theme Card
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "2. Appearance",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf("system" to "System", "dark" to "Dark", "light" to "Light").forEach { (mode, label) ->
-                            FilterChip(
-                                selected = settings.themeMode == mode,
-                                onClick = { viewModel.updateAppearance(mode) },
-                                label = { Text(label) },
-                                modifier = Modifier.weight(1f)
-                            )
+                    if (isEditing) {
+                        Button(onClick = { saveProfile() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Save Profile & Settings")
                         }
                     }
                 }
             }
         }
 
-        // General Preferences Card (Currency & Units)
+        // Settings: theme, units, notifications. Editable only in edit mode.
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "3. General & Units",
+                        text = "Settings",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(text = "Currency for Grocery & Budget:", style = MaterialTheme.typography.bodySmall)
+
+                    Text("Theme", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("dark" to "Dark", "system" to "System", "light" to "Light").forEach { (mode, label) ->
+                            FilterChip(
+                                selected = themeMode == mode,
+                                onClick = { themeMode = mode },
+                                enabled = isEditing,
+                                label = { Text(label) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Text("Currency", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("MAD" to "MAD (DH)", "EUR" to "EUR (€)", "USD" to "USD ($)").forEach { (curr, label) ->
                             FilterChip(
-                                selected = settings.currency == curr,
-                                onClick = { viewModel.updateGeneral(curr, settings.units) },
+                                selected = currency == curr,
+                                onClick = { currency = curr },
+                                enabled = isEditing,
                                 label = { Text(label) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
-                }
-            }
-        }
 
-        // Notifications & Alerts Card
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "4. Digestion & Notifications",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Units", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("metric" to "Metric (g / kg)", "imperial" to "Imperial (oz / lb)").forEach { (unitMode, label) ->
+                            FilterChip(
+                                selected = units == unitMode,
+                                onClick = { units = unitMode },
+                                enabled = isEditing,
+                                label = { Text(label) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -421,8 +494,9 @@ fun SettingsScreen(
                             )
                         }
                         Switch(
-                            checked = settings.notificationsEnabled,
-                            onCheckedChange = { viewModel.updateNotifications(it, settings.mealSpacingAlertHours) }
+                            checked = notificationsEnabled,
+                            onCheckedChange = { notificationsEnabled = it },
+                            enabled = isEditing
                         )
                     }
                 }
@@ -434,4 +508,3 @@ fun SettingsScreen(
         }
     }
 }
-

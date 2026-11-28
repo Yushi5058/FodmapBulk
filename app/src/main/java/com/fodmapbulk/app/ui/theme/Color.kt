@@ -2,55 +2,55 @@ package com.fodmapbulk.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Primary Emerald Palette (Gut health & vitality)
-val PrimaryLight = Color(0xFF006D44)
+// Minimal radiant palette: teal primary, neutral gray secondary, dark surfaces.
+val PrimaryLight = Color(0xFF00897B)
 val OnPrimaryLight = Color(0xFFFFFFFF)
-val PrimaryContainerLight = Color(0xFF8BF8BE)
-val OnPrimaryContainerLight = Color(0xFF002111)
+val PrimaryContainerLight = Color(0xFFB2DFDB)
+val OnPrimaryContainerLight = Color(0xFF003732)
 
-val PrimaryDark = Color(0xFF6EDBA3)
-val OnPrimaryDark = Color(0xFF003820)
-val PrimaryContainerDark = Color(0xFF005232)
-val OnPrimaryContainerDark = Color(0xFF8BF8BE)
+val PrimaryDark = Color(0xFF4DD0C1)
+val OnPrimaryDark = Color(0xFF003B36)
+val PrimaryContainerDark = Color(0xFF00695F)
+val OnPrimaryContainerDark = Color(0xFFC7F1EC)
 
-// Secondary Sage Palette (Calm & balance)
-val SecondaryLight = Color(0xFF4E6355)
+// Neutral gray #BFBFBF anchors secondary roles and outlines.
+val SecondaryLight = Color(0xFF5F6368)
 val OnSecondaryLight = Color(0xFFFFFFFF)
-val SecondaryContainerLight = Color(0xFFD0E8D6)
-val OnSecondaryContainerLight = Color(0xFF0B1F14)
+val SecondaryContainerLight = Color(0xFFE0E0E0)
+val OnSecondaryContainerLight = Color(0xFF1F1F1F)
 
-val SecondaryDark = Color(0xFFB5CCBB)
-val OnSecondaryDark = Color(0xFF213528)
-val SecondaryContainerDark = Color(0xFF374B3E)
-val OnSecondaryContainerDark = Color(0xFFD0E8D6)
+val SecondaryDark = Color(0xFFBFBFBF)
+val OnSecondaryDark = Color(0xFF202124)
+val SecondaryContainerDark = Color(0xFF33373A)
+val OnSecondaryContainerDark = Color(0xFFE0E0E0)
 
-// Tertiary Warm Honey Palette (High calorie energy / bulking)
-val TertiaryLight = Color(0xFF785900)
+// Muted honey tertiary keeps high-calorie callouts distinct from the teal base.
+val TertiaryLight = Color(0xFF7A5A12)
 val OnTertiaryLight = Color(0xFFFFFFFF)
-val TertiaryContainerLight = Color(0xFFFFDF9E)
-val OnTertiaryContainerLight = Color(0xFF261A00)
+val TertiaryContainerLight = Color(0xFFFFE0A3)
+val OnTertiaryContainerLight = Color(0xFF2A1E00)
 
-val TertiaryDark = Color(0xFFF6BE37)
-val OnTertiaryDark = Color(0xFF3F2E00)
-val TertiaryContainerDark = Color(0xFF5B4300)
-val OnTertiaryContainerDark = Color(0xFFFFDF9E)
+val TertiaryDark = Color(0xFFD7B26D)
+val OnTertiaryDark = Color(0xFF2A1E00)
+val TertiaryContainerDark = Color(0xFF57441F)
+val OnTertiaryContainerDark = Color(0xFFFFE0A3)
 
-// Surfaces & Backgrounds
-val BackgroundLight = Color(0xFFF7FAF6)
-val OnBackgroundLight = Color(0xFF181D19)
-val SurfaceLight = Color(0xFFF7FAF6)
-val OnSurfaceLight = Color(0xFF181D19)
-val SurfaceVariantLight = Color(0xFFDCE5DC)
-val OnSurfaceVariantLight = Color(0xFF414942)
+// Surfaces & backgrounds: near-black charcoal with bright, legible foreground text.
+val BackgroundLight = Color(0xFFF7FAF9)
+val OnBackgroundLight = Color(0xFF17201E)
+val SurfaceLight = Color(0xFFFFFFFF)
+val OnSurfaceLight = Color(0xFF17201E)
+val SurfaceVariantLight = Color(0xFFE3E8E6)
+val OnSurfaceVariantLight = Color(0xFF3C4744)
 
-val BackgroundDark = Color(0xFF101512)
-val OnBackgroundDark = Color(0xFFE0E4DF)
-val SurfaceDark = Color(0xFF101512)
-val OnSurfaceDark = Color(0xFFE0E4DF)
-val SurfaceVariantDark = Color(0xFF414942)
-val OnSurfaceVariantDark = Color(0xFFC0C9C0)
+val BackgroundDark = Color(0xFF121614)
+val OnBackgroundDark = Color(0xFFECEFED)
+val SurfaceDark = Color(0xFF1A1F1D)
+val OnSurfaceDark = Color(0xFFECEFED)
+val SurfaceVariantDark = Color(0xFF2C3330)
+val OnSurfaceVariantDark = Color(0xFFBFBFBF)
 
-// Standard Traffic Light Badges
-val FodmapGreen = Color(0xFF1B8738)
-val FodmapAmber = Color(0xFFE67E00)
-val FodmapRed = Color(0xFFD32F2F)
+// Traffic-light risk badges, tuned for contrast on dark teal-friendly surfaces.
+val FodmapGreen = Color(0xFF3DDC97)
+val FodmapAmber = Color(0xFFFFB74D)
+val FodmapRed = Color(0xFFFF6E6E)

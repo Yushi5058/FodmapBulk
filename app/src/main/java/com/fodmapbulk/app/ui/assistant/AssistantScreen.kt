@@ -58,7 +58,7 @@ fun AssistantScreen(
     val listState = rememberLazyListState()
 
     val suggestions = listOf(
-        "Plan my meals from fridge",
+        "Plan my meals from pantry",
         "Add 1kg chicken and rice to grocery",
         "Monash 3-phase protocol",
         "Explain FODMAP stacking",

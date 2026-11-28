@@ -217,7 +217,7 @@ class DayPlanViewModel(
 
         if (available.isEmpty()) {
             _uiState.update {
-                it.copy(planGenerationMessage = "⚠️ Your fridge is empty! Add ingredients to your Fridge before generating a meal plan.")
+                it.copy(planGenerationMessage = "⚠️ Your pantry is empty! Add ingredients to your Pantry before generating a meal plan.")
             }
             return
         }
@@ -276,7 +276,7 @@ class DayPlanViewModel(
                         if (hasCreatineInFridge && i == 0) nameBuilder.append("+ 5g Creatine ")
 
                         val mealDescription = nameBuilder.toString().ifBlank {
-                            "Fridge Meal: ${available.take(2).joinToString(" + ") { it.name }}"
+                            "Pantry Meal: ${available.take(2).joinToString(" + ") { it.name }}"
                         }
 
                         mealPlanRepository.insertMeal(
@@ -309,7 +309,7 @@ class DayPlanViewModel(
                         if (fat != null) nameBuilder.append("+ ${fat.name} (15ml)")
 
                         val mealDescription = nameBuilder.toString().ifBlank {
-                            "Fridge Meal: ${available.take(2).joinToString(" + ") { it.name }}"
+                            "Pantry Meal: ${available.take(2).joinToString(" + ") { it.name }}"
                         }
 
                         mealPlanRepository.insertMeal(
@@ -336,9 +336,9 @@ class DayPlanViewModel(
                             ?: available.firstOrNull()
 
                         val snackName = if (snackItem != null) {
-                            "${snackItem.name} + ${fatItems.firstOrNull()?.name ?: "Fridge staple"}"
+                            "${snackItem.name} + ${fatItems.firstOrNull()?.name ?: "Pantry staple"}"
                         } else {
-                            "Fridge Snack: ${available.first().name}"
+                            "Pantry Snack: ${available.first().name}"
                         }
 
                         mealPlanRepository.insertMeal(
@@ -361,7 +361,7 @@ class DayPlanViewModel(
 
             _uiState.update {
                 it.copy(
-                    planGenerationMessage = "✓ Built $numMeals meals targeting $targetCalories kcal using ONLY your Fridge inventory!"
+                    planGenerationMessage = "✓ Built $numMeals meals targeting $targetCalories kcal using ONLY your Pantry inventory!"
                 )
             }
         }

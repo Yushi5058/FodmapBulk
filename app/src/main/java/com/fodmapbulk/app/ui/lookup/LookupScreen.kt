@@ -401,7 +401,7 @@ fun LookupScreen(
                                                 risk = res.risk
                                             )
                                         )
-                                        actionMessage = "✓ Added ${grams}g ${currentFood.nameEn} to Grocery List!"
+                                        actionMessage = "✓ Added ${grams}g ${currentFood.nameEn} to Kitchen shopping list!"
                                     }
                                 }
                             },
@@ -425,7 +425,7 @@ fun LookupScreen(
                                                 notes = currentFood.notes
                                             )
                                         )
-                                        actionMessage = "✓ Added ${grams}g ${currentFood.nameEn} to Fridge Inventory!"
+                                        actionMessage = "✓ Added ${grams}g ${currentFood.nameEn} to Pantry!"
                                     }
                                 }
                             },
@@ -433,12 +433,12 @@ fun LookupScreen(
                         ) {
                             Icon(Icons.Default.Kitchen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("To Fridge")
+                            Text("To Pantry")
                         }
                     }
                 }
 
-                // Log Directly to Day Plan Meal
+                // Log Directly to Plan Meal
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

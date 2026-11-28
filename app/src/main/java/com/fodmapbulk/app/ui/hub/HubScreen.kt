@@ -30,7 +30,7 @@ fun HubScreen() {
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("AI Coach", fontSize = 12.sp) },
+                text = { Text("Coach", fontSize = 12.sp) },
                 icon = { Icon(Icons.Default.Psychology, contentDescription = null) }
             )
             Tab(
@@ -42,7 +42,7 @@ fun HubScreen() {
             Tab(
                 selected = selectedTab == 2,
                 onClick = { selectedTab = 2 },
-                text = { Text("Settings & TDEE", fontSize = 12.sp) },
+                text = { Text("Profile", fontSize = 12.sp) },
                 icon = { Icon(Icons.Default.Settings, contentDescription = null) }
             )
         }

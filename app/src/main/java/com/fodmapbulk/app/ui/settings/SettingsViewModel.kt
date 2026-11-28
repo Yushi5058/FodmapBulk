@@ -23,6 +23,10 @@ class SettingsViewModel(private val dao: UserSettingsDao) : ViewModel() {
     private val _saveMessage = MutableStateFlow<String?>(null)
     val saveMessage: StateFlow<String?> = _saveMessage.asStateFlow()
 
+    /**
+     * Single-write profile save. Optional settings args let Profile save everything
+     * atomically instead of racing multiple DAO writes from separate coroutines.
+     */
     fun updateProfileAndTdee(
         age: Int,
         gender: String,
@@ -31,7 +35,12 @@ class SettingsViewModel(private val dao: UserSettingsDao) : ViewModel() {
         activityLevel: String,
         goal: String,
         surplusCalories: Int,
-        numberOfMeals: Int
+        numberOfMeals: Int,
+        themeMode: String? = null,
+        currency: String? = null,
+        units: String? = null,
+        notificationsEnabled: Boolean? = null,
+        mealSpacingAlertHours: Int? = null
     ) {
         viewModelScope.launch {
             val current = settings.value
@@ -43,10 +52,15 @@ class SettingsViewModel(private val dao: UserSettingsDao) : ViewModel() {
                 activityLevel = activityLevel,
                 goal = goal,
                 surplusCalories = surplusCalories.coerceIn(0, 1000),
-                numberOfMeals = numberOfMeals.coerceIn(3, 6)
+                numberOfMeals = numberOfMeals.coerceIn(3, 6),
+                themeMode = themeMode ?: current.themeMode,
+                currency = currency ?: current.currency,
+                units = units ?: current.units,
+                notificationsEnabled = notificationsEnabled ?: current.notificationsEnabled,
+                mealSpacingAlertHours = mealSpacingAlertHours ?: current.mealSpacingAlertHours
             )
             dao.insertSettings(updated)
-            _saveMessage.update { "✓ Profile & TDEE targets updated! Day Planner adjusted to ${updated.getEffectiveTargetCalories()} kcal across ${updated.numberOfMeals} meals." }
+            _saveMessage.update { "✓ Profile saved! Plan adjusted to ${updated.getEffectiveTargetCalories()} kcal across ${updated.numberOfMeals} meals." }
         }
     }
 
