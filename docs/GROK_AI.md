@@ -25,13 +25,13 @@ ollama pull gpt-oss:20b
 
 ### 2. Allow LAN access (phone case)
 
-By default Ollama binds to localhost. To reach it from a phone on the same Wi-Fi:
+By default Ollama binds to localhost. A phone needs a LAN-bound server, a reachable IPv4 address, and firewall rule:
 
 ```bash
 OLLAMA_HOST=0.0.0.0:11434 ollama serve
 ```
 
-Find that computer's LAN IP (example `192.168.1.20`). Allow port `11434` through its firewall.
+Find that computer's LAN IP (example `192.168.1.20`) and allow TCP `11434`. Full cross-platform setup, emulator URL, verification, firewall rules, and troubleshooting: `docs/LOCAL_AI_LAN.md`.
 
 ### 3. Test from the computer
 

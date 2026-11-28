@@ -15,4 +15,4 @@ FodmapBulk is an offline-first Android app for athletes who need to eat in a cal
 
 Dark theme is the default with a teal primary and neutral gray secondary/outline. Navigation icons are compact so all six destinations fit. Brand assets live in `app/src/main/assets/logo/`.
 
-See `docs/MOTIVATION.md` for why this exists and `docs/ARCHITECTURE.md` for how it is built.
+See `docs/MOTIVATION.md` for why this exists and `docs/ARCHITECTURE.md` for how it is built. Laptop AI setup is in `docs/GROK_AI.md`; phone-over-LAN binding is in `docs/LOCAL_AI_LAN.md`.

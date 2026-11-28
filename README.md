@@ -53,6 +53,7 @@ The creator has IBS. FodmapBulk was built to plan low-FODMAP meals effortlessly,
 - `docs/MOTIVATION.md` — why it exists.
 - `docs/ARCHITECTURE.md`, `docs/API_AND_DATA.md`, `docs/FODMAP_RULES.md`, `docs/ASSISTANT_SPEC.md` — implementation detail.
 - `docs/GROK_AI.md` — Ollama, xAI, and custom provider setup; guardrails and privacy.
+- `docs/LOCAL_AI_LAN.md` — bind Ollama to LAN and connect phone/emulator.
 
 ## Building & Testing
 

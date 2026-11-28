@@ -5,7 +5,7 @@
 - `app/src/main/java/com/fodmapbulk/app/` — application source.
 - `app/src/main/assets/initial_foods.json` — seed food database.
 - `app/src/main/assets/logo/` — `logo_square.jpg`, `banner.jpg`, `app_icon.jpg`, extracted from the generated composite; launcher art is under `app/src/main/res/`.
-- `docs/` — architecture, data, rules, coach spec, overview, motivation.
+- `docs/` — architecture, data, rules, coach spec, overview, motivation, AI provider and LAN setup guides.
 - `README.md` — concise user-facing overview.
 
 ## Source map
