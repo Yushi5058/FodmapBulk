@@ -254,15 +254,14 @@ class ToolRegistry(
     }
 
     /**
-     * Tool 10: Dynamic Re-balancing - Update Remaining Meals for Today
-     * Takes the meal just logged (e.g. Lunch), calculates remaining calorie/protein/carb/fat targets,
-     * inspects what is in the fridge inventory (or default fitness staples),
-     * and updates/inserts optimized low-FODMAP future meals into DayPlanDao.
+     * Tool 10: Dynamic Re-balancing - Update Remaining Meals for Today.
+     * Rebuilds future slots using fridge inventory ONLY. When the fridge is empty it leaves the
+     * existing plan untouched and returns a clear message instead of inventing non-fridge staples.
      */
     suspend fun updateRemainingMealsForToday(
         justLoggedMealType: String,
         date: String = getTodayDate()
-    ): List<DayPlanMealEntity> {
+    ): ToolRemainingMealsResult {
         val currentMeals = dayPlanDao?.getMealsForDate(date)?.firstOrNull() ?: emptyList()
         val settings = userSettingsDao?.getSettingsFlow()?.firstOrNull() ?: UserSettingsEntity.default()
 
@@ -281,7 +280,6 @@ class ToolRegistry(
         val remainingCarbs = (targetCarbs - consumedCarbs).coerceAtLeast(0f)
         val remainingFat = (targetFat - consumedFat).coerceAtLeast(0f)
 
-        // Determine remaining meal slots
         val normType = justLoggedMealType.lowercase()
         val remainingSlots = when {
             normType.contains("breakfast") || (normType.contains("dejeuner") && normType.contains("petit")) -> {
@@ -300,86 +298,57 @@ class ToolRegistry(
         }
 
         if (remainingSlots.isEmpty() || remainingCalories < 150f) {
-            return emptyList()
+            return ToolRemainingMealsResult(
+                emptyList(),
+                "🎉 No future meals needed — today's target plan is already covered."
+            )
         }
 
-        // Delete any existing future meals in those slots so we replace them cleanly
+        val fridge = queryFridge()
+        if (fridge.isEmpty()) {
+            return ToolRemainingMealsResult(
+                emptyList(),
+                "⚠️ Your Pantry is empty — I can't rebuild remaining meals from non-pantry foods. " +
+                    "Add ingredients to the Pantry first, then ask me to rebalance again."
+            )
+        }
+
         for (meal in currentMeals) {
             if (remainingSlots.any { it.equals(meal.mealType, ignoreCase = true) }) {
                 dayPlanDao?.deleteMeal(meal)
             }
         }
 
-        // Query available fridge inventory
-        val fridge = queryFridge()
-
-        val numRem = remainingSlots.size
-        val calsPerRemaining = remainingCalories / numRem
-        val protPerRemaining = remainingProtein / numRem
-        val carbsPerRemaining = remainingCarbs / numRem
-        val fatPerRemaining = remainingFat / numRem
+        val numRemaining = remainingSlots.size
+        val caloriesPerSlot = remainingCalories / numRemaining
+        val proteinPerSlot = remainingProtein / numRemaining
+        val carbsPerSlot = remainingCarbs / numRemaining
+        val fatPerSlot = remainingFat / numRemaining
 
         val updatedMeals = mutableListOf<DayPlanMealEntity>()
-
-        for ((idx, slot) in remainingSlots.withIndex()) {
-            val isDinner = slot.contains("Dinner", ignoreCase = true)
-            val isSnack = slot.contains("Snack", ignoreCase = true) || slot.contains("Pre-Workout", ignoreCase = true)
-
-            // Pick protein & carb staples based on fridge or proven low-FODMAP bulking staples
-            val (foodDesc, risk) = when {
-                isSnack -> {
-                    val hasOats = fridge.find { it.name.contains("oat", ignoreCase = true) || it.name.contains("avoine", ignoreCase = true) }
-                    val hasEggs = fridge.find { it.name.contains("egg", ignoreCase = true) || it.name.contains("oeuf", ignoreCase = true) }
-                    val hasCottage = fridge.find { it.name.contains("cottage", ignoreCase = true) || it.name.contains("whey", ignoreCase = true) }
-                    when {
-                        hasEggs != null -> "3 Scrambled Eggs + 2 Rice Cakes" to FodmapRisk.GREEN
-                        hasOats != null -> "50g Rolled Oats + 1 Banana + Peanut Butter" to FodmapRisk.GREEN
-                        hasCottage != null -> "Lactose-Free Cottage Cheese + Blueberries" to FodmapRisk.GREEN
-                        else -> "3 Hard-Boiled Eggs + Rice Cakes & Peanut Butter" to FodmapRisk.GREEN
-                    }
-                }
-                isDinner -> {
-                    val hasSalmon = fridge.find { it.name.contains("salmon", ignoreCase = true) || it.name.contains("saumon", ignoreCase = true) }
-                    val hasBeef = fridge.find { it.name.contains("beef", ignoreCase = true) || it.name.contains("steak", ignoreCase = true) || it.name.contains("boeuf", ignoreCase = true) }
-                    val hasChicken = fridge.find { it.name.contains("chicken", ignoreCase = true) || it.name.contains("poulet", ignoreCase = true) }
-                    val hasPotato = fridge.find { it.name.contains("potato", ignoreCase = true) || it.name.contains("pomme de terre", ignoreCase = true) }
-                    val carbPart = if (hasPotato != null) "250g Boiled Gold Potatoes" else "200g Jasmine Rice"
-                    when {
-                        hasSalmon != null -> "200g Baked Atlantic Salmon with $carbPart & Zucchini" to FodmapRisk.GREEN
-                        hasBeef != null -> "200g Sirloin Steak with $carbPart & Garlic-Infused Olive Oil" to FodmapRisk.GREEN
-                        hasChicken != null -> "220g Chicken Breast with $carbPart & Carrots" to FodmapRisk.GREEN
-                        else -> "200g Lean Beef / Chicken with $carbPart & Olive Oil" to FodmapRisk.GREEN
-                    }
-                }
-                else -> {
-                    val item = fridge.getOrNull(idx % fridge.size.coerceAtLeast(1))
-                    if (item != null) "${item.name} (${item.quantityGrams}g)" to item.risk
-                    else "Lean Protein with Jasmine Rice & Steamed Carrots" to FodmapRisk.GREEN
-                }
-            }
-
-            val slotCals = if (numRem > 1 && isSnack) (remainingCalories * 0.35f) else if (numRem > 1 && isDinner) (remainingCalories * 0.65f) else calsPerRemaining
-            val slotProt = if (numRem > 1 && isSnack) (remainingProtein * 0.35f) else if (numRem > 1 && isDinner) (remainingProtein * 0.65f) else protPerRemaining
-            val slotCarbs = if (numRem > 1 && isSnack) (remainingCarbs * 0.35f) else if (numRem > 1 && isDinner) (remainingCarbs * 0.65f) else carbsPerRemaining
-            val slotFat = if (numRem > 1 && isSnack) (remainingFat * 0.35f) else if (numRem > 1 && isDinner) (remainingFat * 0.65f) else fatPerRemaining
-
+        for ((index, slot) in remainingSlots.withIndex()) {
+            val item = fridge[index % fridge.size]
+            val grams = item.quantityGrams.coerceAtLeast(10)
             val newMeal = DayPlanMealEntity(
                 date = date,
                 mealType = slot,
-                foodName = foodDesc,
-                grams = 350,
-                calories = slotCals,
-                protein = slotProt,
-                carbs = slotCarbs,
-                fat = slotFat,
+                foodName = "${item.name} (${grams}g)",
+                grams = grams,
+                calories = caloriesPerSlot,
+                protein = proteinPerSlot,
+                carbs = carbsPerSlot,
+                fat = fatPerSlot,
                 stackingLoad = 0.55f,
-                risk = risk
+                risk = item.risk
             )
             dayPlanDao?.insertMeal(newMeal)
             updatedMeals.add(newMeal)
         }
 
-        return updatedMeals
+        return ToolRemainingMealsResult(
+            updatedMeals,
+            "✅ Rebalanced ${updatedMeals.size} remaining meals using only your Pantry inventory."
+        )
     }
 
     private fun getTodayDate(): String =
@@ -415,4 +384,9 @@ data class ToolGroceryGenerationResult(
     val targetDate: String,
     val mealsAnalyzed: Int,
     val itemsAdded: Int
+)
+
+data class ToolRemainingMealsResult(
+    val meals: List<DayPlanMealEntity>,
+    val message: String? = null
 )

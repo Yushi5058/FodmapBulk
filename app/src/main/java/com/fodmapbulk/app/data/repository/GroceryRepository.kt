@@ -42,15 +42,20 @@ class GroceryRepository(
 
         if (nextBought && dayPlanDao != null) {
             val grams = item.quantityGrams.coerceAtLeast(100)
-            dayPlanDao.insertFridgeItem(
-                FridgeItemEntity(
-                    name = item.name,
-                    quantityGrams = grams,
-                    category = item.category,
-                    risk = item.risk,
-                    notes = "Auto-transferred from grocery checklist"
+            val existing = dayPlanDao.findFridgeItem(item.name)
+            if (existing != null) {
+                dayPlanDao.updateFridgeItem(existing.copy(quantityGrams = existing.quantityGrams + grams))
+            } else {
+                dayPlanDao.insertFridgeItem(
+                    FridgeItemEntity(
+                        name = item.name,
+                        quantityGrams = grams,
+                        category = item.category,
+                        risk = item.risk,
+                        notes = null
+                    )
                 )
-            )
+            }
             return true
         }
         return false
