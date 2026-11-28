@@ -26,15 +26,6 @@ data class GroceryItemEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "grocery_notes")
-data class GroceryNoteEntity(
-    @PrimaryKey
-    val id: Long = 1,
-    val title: String = "Quick Grocery Notes",
-    val markdownContent: String = "",
-    val updatedAt: Long = System.currentTimeMillis()
-)
-
 @Dao
 interface GroceryDao {
     @Query("SELECT * FROM grocery_items ORDER BY isBought ASC, category ASC, name ASC")
@@ -59,13 +50,4 @@ interface GroceryDao {
 
     @Query("DELETE FROM grocery_items")
     suspend fun clearAll()
-
-    @Query("SELECT * FROM grocery_notes WHERE id = :id LIMIT 1")
-    suspend fun getNote(id: Long = 1L): GroceryNoteEntity?
-
-    @Query("SELECT * FROM grocery_notes WHERE id = :id LIMIT 1")
-    fun getNoteFlow(id: Long = 1L): Flow<GroceryNoteEntity?>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun saveNote(note: GroceryNoteEntity)
 }

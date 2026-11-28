@@ -1,0 +1,123 @@
+package com.fodmapbulk.app.ui.progress
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.fodmapbulk.app.FodmapBulkApp
+import com.fodmapbulk.app.data.local.DailyNutritionAggregate
+import com.fodmapbulk.app.data.local.UserSettingsDao
+import com.fodmapbulk.app.data.local.UserSettingsEntity
+import com.fodmapbulk.app.data.local.WeightEntryEntity
+import com.fodmapbulk.app.data.repository.ProgressRepository
+import com.fodmapbulk.app.domain.engine.NutritionTarget
+import com.fodmapbulk.app.domain.engine.PeriodStats
+import com.fodmapbulk.app.domain.engine.ProgressPeriod
+import com.fodmapbulk.app.domain.engine.ProgressStats
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+private const val RECENT_WEIGH_IN_LIMIT = 8
+
+class ProgressViewModel(
+    private val repository: ProgressRepository,
+    settingsDao: UserSettingsDao
+) : ViewModel() {
+
+    private val _selectedPeriod = MutableStateFlow(ProgressPeriod.WEEK)
+    val selectedPeriod: StateFlow<ProgressPeriod> = _selectedPeriod.asStateFlow()
+
+    val dailyTotals: StateFlow<List<DailyNutritionAggregate>> =
+        repository.dailyTotals.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val weights: StateFlow<List<WeightEntryEntity>> =
+        repository.weights.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val targetMacros: StateFlow<NutritionTarget> =
+        settingsDao.getSettingsFlow()
+            .map { settings -> (settings ?: UserSettingsEntity.default()).toNutritionTarget() }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = UserSettingsEntity.default().toNutritionTarget()
+            )
+
+    val periodStats: StateFlow<PeriodStats> =
+        combine(selectedPeriod, dailyTotals, targetMacros) { period, totals, target ->
+            ProgressStats.statsFor(totals, period, target)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = ProgressStats.statsFor(
+                emptyList(),
+                ProgressPeriod.WEEK,
+                UserSettingsEntity.default().toNutritionTarget()
+            )
+        )
+
+    val chartTotals: StateFlow<List<DailyNutritionAggregate>> =
+        combine(dailyTotals, selectedPeriod) { totals, period ->
+            ProgressStats.window(totals, period)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val recentWeights: StateFlow<List<WeightEntryEntity>> =
+        weights.map { entries -> entries.takeLast(RECENT_WEIGH_IN_LIMIT) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyList()
+            )
+
+    fun selectPeriod(period: ProgressPeriod) {
+        _selectedPeriod.value = period
+    }
+
+    fun saveWeight(date: String, kg: Float) {
+        viewModelScope.launch {
+            repository.saveWeight(date, kg)
+        }
+    }
+
+    fun deleteWeight(date: String) {
+        viewModelScope.launch {
+            repository.deleteWeight(date)
+        }
+    }
+
+    class Factory(
+        private val repository: ProgressRepository = FodmapBulkApp.container.progressRepository,
+        private val settingsDao: UserSettingsDao = FodmapBulkApp.container.userSettingsDao
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            if (modelClass.isAssignableFrom(ProgressViewModel::class.java)) {
+                return ProgressViewModel(repository, settingsDao) as T
+            }
+            throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+        }
+    }
+}
+
+private fun UserSettingsEntity.toNutritionTarget(): NutritionTarget = NutritionTarget(
+    calories = getEffectiveTargetCalories().toFloat(),
+    protein = getEffectiveTargetProtein().toFloat(),
+    carbs = getEffectiveTargetCarbs().toFloat(),
+    fat = getEffectiveTargetFat().toFloat()
+)

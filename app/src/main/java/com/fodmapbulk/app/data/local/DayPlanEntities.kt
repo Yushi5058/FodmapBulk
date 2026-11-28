@@ -43,6 +43,9 @@ interface DayPlanDao {
     @Query("SELECT * FROM fridge_items ORDER BY name ASC")
     fun getAllFridgeItems(): Flow<List<FridgeItemEntity>>
 
+    @Query("SELECT * FROM fridge_items WHERE lower(name) = lower(:name) LIMIT 1")
+    suspend fun findFridgeItem(name: String): FridgeItemEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFridgeItem(item: FridgeItemEntity): Long
 

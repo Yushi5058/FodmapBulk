@@ -3,6 +3,7 @@ package com.fodmapbulk.app.data.local
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -11,7 +12,10 @@ import androidx.room.Update
 import com.fodmapbulk.app.domain.model.FodmapRisk
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "meal_logs")
+@Entity(
+    tableName = "meal_logs",
+    indices = [Index("date"), Index("isTomorrowPlan")]
+)
 data class MealLogEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -55,5 +59,22 @@ interface MealLogDao {
 
     @Query("SELECT SUM(calories) FROM meal_logs WHERE date = :date")
     suspend fun getTotalCaloriesForDate(date: String): Float?
+
+    @Query(
+        """
+        SELECT date,
+               SUM(calories) AS calories,
+               SUM(protein) AS protein,
+               SUM(carbs) AS carbs,
+               SUM(fat) AS fat,
+               SUM(stackingLoad) AS stackingLoad,
+               COUNT(id) AS mealCount
+        FROM meal_logs
+        WHERE isTomorrowPlan = 0
+        GROUP BY date
+        ORDER BY date ASC
+        """
+    )
+    fun observeDailyTotals(): Flow<List<DailyNutritionAggregate>>
 }
 

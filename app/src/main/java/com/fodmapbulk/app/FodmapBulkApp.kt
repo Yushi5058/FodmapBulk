@@ -5,6 +5,7 @@ import com.fodmapbulk.app.data.local.AppDatabase
 import com.fodmapbulk.app.data.remote.NetworkModule
 import com.fodmapbulk.app.data.repository.FoodRepository
 import com.fodmapbulk.app.data.repository.ProductScannerRepository
+import com.fodmapbulk.app.data.repository.ProgressRepository
 import com.fodmapbulk.app.domain.engine.FodmapRuleEngine
 
 class FodmapBulkApp : Application() {
@@ -38,4 +39,5 @@ class AppContainer(context: android.content.Context) {
     val budgetDao = database.budgetDao()
     val userSettingsDao = database.userSettingsDao()
     val openFitnessPalRepository = com.fodmapbulk.app.data.repository.OpenFitnessPalRepository(null, database.localProductDao(), database.foodDao())
+    val progressRepository = ProgressRepository(database.mealLogDao(), database.weightDao())
 }

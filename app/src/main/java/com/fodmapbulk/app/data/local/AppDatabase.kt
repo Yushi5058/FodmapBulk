@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.fodmapbulk.app.domain.model.FodmapRisk
 import kotlinx.coroutines.CoroutineScope
@@ -17,14 +18,14 @@ import org.json.JSONArray
         FoodEntity::class,
         LocalProductEntity::class,
         GroceryItemEntity::class,
-        GroceryNoteEntity::class,
         FridgeItemEntity::class,
         DayPlanMealEntity::class,
         MealLogEntity::class,
+        WeightEntryEntity::class,
         BudgetExpenseEntity::class,
         UserSettingsEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,23 +34,50 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun groceryDao(): GroceryDao
     abstract fun dayPlanDao(): DayPlanDao
     abstract fun mealLogDao(): MealLogDao
+    abstract fun weightDao(): WeightDao
     abstract fun budgetDao(): BudgetDao
     abstract fun userSettingsDao(): UserSettingsDao
 
     companion object {
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS weight_entries (
+                        date TEXT NOT NULL PRIMARY KEY,
+                        weightKg REAL NOT NULL,
+                        note TEXT,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_meal_logs_date ON meal_logs(date)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_meal_logs_isTomorrowPlan ON meal_logs(isTomorrowPlan)")
+                db.execSQL("DROP TABLE IF EXISTS grocery_notes")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
         fun getDatabase(context: Context): AppDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    AppDatabase::class.java,
-                    "fodmap_bulk.db"
-                )
-                    .fallbackToDestructiveMigration()
-                    .addCallback(SeedDatabaseCallback(context.applicationContext))
-                    .build().also { INSTANCE = it }
+            INSTANCE?.let { return it }
+            return synchronized(this) {
+                val existing = INSTANCE
+                if (existing != null) {
+                    existing
+                } else {
+                    val built = Room.databaseBuilder(
+                        context.applicationContext,
+                        AppDatabase::class.java,
+                        "fodmap_bulk.db"
+                    )
+                        .addMigrations(MIGRATION_4_5)
+                        .addCallback(SeedDatabaseCallback(context.applicationContext))
+                        .build()
+                    INSTANCE = built
+                    built
+                }
             }
         }
     }
@@ -58,11 +86,6 @@ abstract class AppDatabase : RoomDatabase() {
 private class SeedDatabaseCallback(private val appContext: Context) : RoomDatabase.Callback() {
     override fun onCreate(db: SupportSQLiteDatabase) {
         super.onCreate(db)
-        seedAll(appContext)
-    }
-
-    override fun onOpen(db: SupportSQLiteDatabase) {
-        super.onOpen(db)
         seedAll(appContext)
     }
 
@@ -85,29 +108,6 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
                 database.userSettingsDao().insertSettings(UserSettingsEntity.default())
             }
 
-            // Seed initial grocery markdown note if missing
-            if (database.groceryDao().getNote(1) == null) {
-                database.groceryDao().saveNote(
-                    GroceryNoteEntity(
-                        id = 1,
-                        title = "FODMAP Bulk Shopping List",
-                        markdownContent = """
-                            # Moroccan Lean Bulk Plan
-                            - [ ] 2 kg Riz blanc (Jasmin / Basmati) - *Green staple*
-                            - [ ] 1.5 kg Blanc de poulet frais
-                            - [ ] 1 bouteille Huile d'olive extra vierge (Zit Zitoun)
-                            - [ ] 1 kg Flocons d'avoine (max 52g / portion)
-                            - [ ] 500g Beurre de cacahuète pur sans mélasse
-                            - [ ] 1 kg Bananes fermes (vertes/jaunes claires)
-                            - [ ] 12 Oeufs entiers bio
-                            
-                            > **Tips:**
-                            > - Avoid garlic/onion powders in spice mixes (Ras el Hanout).
-                            > - Choose cumin, turmeric, sweet paprika, fresh ginger instead.
-                        """.trimIndent()
-                    )
-                )
-            }
         }
     }
 
