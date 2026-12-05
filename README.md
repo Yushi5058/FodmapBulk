@@ -24,7 +24,15 @@ Offline-first Android app for **FODMAP-aware athletic lean bulking**, **biometri
 
 ## Motivation
 
-The creator has IBS. FodmapBulk was built to plan low-FODMAP meals effortlessly, without the constant mental effort of checking ingredients and portions by hand. It combines a Monash-style Phase 1 database, Open Food Facts lookup, MacroFactor-style adaptive tracking, and a wrist-safe GZCLP workout logger in one local-first app.
+I have IBS, and trying to lean-bulk while sticking to a strict Low-FODMAP Phase 1 diet meant constantly checking ingredients, weighing portions, and guessing whether I was stacking triggers across meals. I built **FodmapBulk** so I wouldn't have to juggle spreadsheets or multiple third-party apps anymore—combining a Monash-style Phase 1 guardrail engine, Open Food Facts lookup with calibrated Moroccan pantry staples, daily biometrics/symptom tracking, and a wrist-safe GZCLP workout logger in one offline-first Android app.
+
+## What's New in v1.1.0
+
+- **Monash Phase 1 Cap Guardrails & Lactose Challenge**: Live daily caps (Oats, Nutberry PB, Banana, Whole Eggs, Canned Fish), `Copy Previous Day`, reusable saved meals, and the **Perly Lactose Step-Up** 24-hour readout timer.
+- **Live Open Food Facts Search & Moroccan Staples**: Search OFF directly, save products locally in one tap, edit/contribute missing data on OFF, and start with 8 pre-seeded calibrated staples.
+- **Biometrics & Morning Check-In**: Weight trend with 7-day rolling average (`72.8 kg` baseline), IBS flare-up (`0–10`), Left Wrist TFCC & Shin soreness (`0–10`), sleep, and medication notes.
+- **GZCLP Workout Logger**: Wrist-safe Deadlift/OHP & Squat/Bench templates, `T1`/`T2`/`T3` auto-progression, `kg`/`lbs` tonnage conversion, built-in rest timer, and an active wrist-safety banner.
+- **Full JSON & CSV Portability**: One-click export and JSON backup restore in Profile & Settings.
 
 ## Features
 

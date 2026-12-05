@@ -37,5 +37,14 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: FodmapBulk ${{ github.ref_name }}
           files: FodmapBulk-*.apk
           generate_release_notes: true
+          body: |
+            ### FodmapBulk ${{ github.ref_name }} — Phase 1 Guardrails, Biometrics & GZCLP Edition
+            - **Monash Phase 1 Daily FODMAP Cap Guardrails**: Real-time tracking & warnings for oats (<=30g/day), peanut butter (<=32g/day), firm banana (<=100g/serving), whole eggs (<=4/day), and canned fish (<=1 can/day), plus High-FODMAP / Avoid tagging.
+            - **Perly Lactose Step-Up Challenge Mode**: 3-day step-up (80g / 160g / 245g) with a 24h symptom readout timer and automatic Reset/Postpone warnings.
+            - **Open Food Facts Search + Moroccan Pantry Staples**: Live product search, one-click save to local custom foods, and pre-seeded Nutberry, Chergui Sport Yogurt, EVOO, Gezzar Kefta, Oats, Basmati Rice, Eggs, and Perly.
+            - **Daily Morning Check-In & Biometrics**: Scale weight + 7-day rolling average, IBS flare-up score (0-10), left wrist TFCC & shin soreness (0-10), sleep, and medication notes.
+            - **GZCLP Workout Logger**: Wrist-safe Deadlift/OHP & Squat/Bench templates, T1/T2/T3 auto-progression, kg/lbs tonnage math, rest timer, and active wrist safety banner.
+            - **Data Portability**: Full JSON & CSV export and JSON backup import.
