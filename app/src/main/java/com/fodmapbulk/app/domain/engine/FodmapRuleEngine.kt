@@ -134,18 +134,45 @@ object FodmapRuleEngine {
             "Lentils (Lentilles / Linsen / Lentejas)",
             listOf("lentil", "lentils", "lentille", "lentilles", "linse", "linsen", "lenteja", "lentejas"),
             false
+        ),
+        TriggerRule(
+            "Dates (Dattes / Tmar)",
+            listOf("date", "dates", "datte", "dattes", "tmar"),
+            true
+        ),
+        TriggerRule(
+            "Gullon Biscuits (Wheat / Polyols)",
+            listOf("gullon", "gullon digestive", "gullon zero"),
+            true
+        ),
+        TriggerRule(
+            "Bimo Ben Laban (Wheat / Lactose)",
+            listOf("bimo", "ben laban"),
+            true
+        ),
+        TriggerRule(
+            "Unverified Cream / BBQ Sauce (Garlic / Onion / Lactose)",
+            listOf("bbq sauce", "barbecue sauce", "sauce barbecue", "cream sauce", "sauce creme", "sauce blanche"),
+            true
         )
     )
 
     fun analyzePackaged(ingredientsText: String?, productName: String? = null): AnalysisResult {
         val raw = ingredientsText?.trim().orEmpty()
+        val combined = listOfNotNull(productName?.trim(), raw).joinToString(" ").trim()
         val normalized = normalize(raw)
+        val normalizedCombined = normalize(combined)
         val flagged = mutableListOf<String>()
         var red = false
         var caution = false
 
         for (rule in rules) {
-            if (rule.aliases.any { alias -> containsPhrase(normalized, normalize(alias)) }) {
+            val targetText = if (rule.aliases.any { it.contains("gullon") || it.contains("bimo") || it.contains("bbq") || it.contains("cream") }) {
+                normalizedCombined
+            } else {
+                normalized
+            }
+            if (rule.aliases.any { alias -> containsPhrase(targetText, normalize(alias)) }) {
                 flagged.add(rule.display)
                 if (rule.red) red = true else caution = true
             }

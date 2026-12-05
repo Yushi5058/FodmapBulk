@@ -27,7 +27,7 @@ data class DayPlanMealEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
     val date: String, // e.g. YYYY-MM-DD
-    val mealType: String, // "Breakfast", "Lunch", "Pre-workout", "Dinner", "Snack"
+    val mealType: String, // "Breakfast", "Mid-Day", "Lunch", "Pre-Gym", "Dinner", "Snacks"
     val foodName: String,
     val grams: Int,
     val calories: Float,
@@ -35,7 +35,9 @@ data class DayPlanMealEntity(
     val carbs: Float,
     val fat: Float,
     val stackingLoad: Float,
-    val risk: FodmapRisk
+    val risk: FodmapRisk,
+    val fodmapStatusTag: String = "PHASE_1_GREEN",
+    val timestamp: Long = System.currentTimeMillis()
 )
 
 @Dao
@@ -57,6 +59,12 @@ interface DayPlanDao {
 
     @Query("SELECT * FROM day_plan_meals WHERE date = :date ORDER BY id ASC")
     fun getMealsForDate(date: String): Flow<List<DayPlanMealEntity>>
+
+    @Query("SELECT * FROM day_plan_meals WHERE date = :date ORDER BY id ASC")
+    suspend fun getMealsForDateDirect(date: String): List<DayPlanMealEntity>
+
+    @Query("SELECT * FROM day_plan_meals ORDER BY date DESC, id ASC")
+    suspend fun getAllMealsDirect(): List<DayPlanMealEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMeal(meal: DayPlanMealEntity): Long

@@ -38,6 +38,10 @@ class AppContainer(context: android.content.Context) {
     val mealLogDao = database.mealLogDao()
     val budgetDao = database.budgetDao()
     val userSettingsDao = database.userSettingsDao()
+    val savedMealDao = database.savedMealDao()
+    val challengeStateDao = database.challengeStateDao()
+    val dailyMetricsDao = database.dailyMetricsDao()
+    val workoutDao = database.workoutDao()
     val openFitnessPalRepository = com.fodmapbulk.app.data.repository.OpenFitnessPalRepository(null, database.localProductDao(), database.foodDao())
     val progressRepository = ProgressRepository(database.mealLogDao(), database.weightDao())
 }

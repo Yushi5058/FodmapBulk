@@ -16,19 +16,19 @@ data class UserSettingsEntity(
     val age: Int = 25,
     val gender: String = "male", // "male" or "female"
     val heightCm: Float = 178f,
-    val weightKg: Float = 72f,
+    val weightKg: Float = 72.8f,
     val activityLevel: String = "moderate", // "sedentary", "light", "moderate", "heavy", "athlete"
     val goal: String = "lean_bulk", // "maintenance", "lean_bulk", "aggressive_bulk", "cut"
     val surplusCalories: Int = 300,
-    val numberOfMeals: Int = 4, // 3, 4, 5, or 6
+    val numberOfMeals: Int = 5, // 3, 4, 5, or 6
     val themeMode: String = "system", // "system", "dark", "light"
     val currency: String = "MAD", // "MAD", "EUR", "USD"
     val units: String = "metric", // "metric", "imperial"
     val notificationsEnabled: Boolean = true,
     val mealSpacingAlertHours: Int = 3,
     // Custom overrides if desired (0 means auto-calculated from TDEE)
-    val customTargetCalories: Int = 0,
-    val customTargetProtein: Int = 0,
+    val customTargetCalories: Int = 2850,
+    val customTargetProtein: Int = 140,
     val customTargetCarbs: Int = 0,
     val customTargetFat: Int = 0
 ) {

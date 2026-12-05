@@ -12,6 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.json.JSONArray
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Database(
     entities = [
@@ -23,9 +26,14 @@ import org.json.JSONArray
         MealLogEntity::class,
         WeightEntryEntity::class,
         BudgetExpenseEntity::class,
-        UserSettingsEntity::class
+        UserSettingsEntity::class,
+        SavedMealEntity::class,
+        ChallengeStateEntity::class,
+        DailyMetricsEntity::class,
+        WorkoutSessionEntity::class,
+        WorkoutSetEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -37,6 +45,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun weightDao(): WeightDao
     abstract fun budgetDao(): BudgetDao
     abstract fun userSettingsDao(): UserSettingsDao
+    abstract fun savedMealDao(): SavedMealDao
+    abstract fun challengeStateDao(): ChallengeStateDao
+    abstract fun dailyMetricsDao(): DailyMetricsDao
+    abstract fun workoutDao(): WorkoutDao
 
     companion object {
         val MIGRATION_4_5 = object : Migration(4, 5) {
@@ -57,6 +69,108 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_products ADD COLUMN sugarsPer100g REAL")
+                db.execSQL("ALTER TABLE local_products ADD COLUMN fiberPer100g REAL")
+                db.execSQL("ALTER TABLE local_products ADD COLUMN sodiumPer100g REAL")
+                db.execSQL("ALTER TABLE local_products ADD COLUMN fodmapStatusTag TEXT NOT NULL DEFAULT 'PHASE_1_GREEN'")
+
+                db.execSQL("ALTER TABLE day_plan_meals ADD COLUMN fodmapStatusTag TEXT NOT NULL DEFAULT 'PHASE_1_GREEN'")
+                db.execSQL("ALTER TABLE day_plan_meals ADD COLUMN timestamp INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS saved_meals (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        mealType TEXT NOT NULL,
+                        foodName TEXT NOT NULL,
+                        grams INTEGER NOT NULL,
+                        calories REAL NOT NULL,
+                        protein REAL NOT NULL,
+                        carbs REAL NOT NULL,
+                        fat REAL NOT NULL,
+                        stackingLoad REAL NOT NULL,
+                        risk TEXT NOT NULL,
+                        fodmapStatusTag TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS challenge_state (
+                        id INTEGER NOT NULL PRIMARY KEY,
+                        isActive INTEGER NOT NULL,
+                        challengeName TEXT NOT NULL,
+                        currentDay INTEGER NOT NULL,
+                        startedAtMillis INTEGER NOT NULL,
+                        lastDoseAtMillis INTEGER NOT NULL,
+                        lastDoseGrams INTEGER NOT NULL,
+                        resetWarningMessage TEXT,
+                        symptomNotes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS daily_metrics (
+                        date TEXT NOT NULL PRIMARY KEY,
+                        weightKg REAL,
+                        ibsScore INTEGER NOT NULL,
+                        leftWristPain INTEGER NOT NULL,
+                        shinSoreness INTEGER NOT NULL,
+                        sleepHours REAL,
+                        bedtime TEXT,
+                        wakeTime TEXT,
+                        medicationNote TEXT,
+                        notes TEXT,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS workout_sessions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        date TEXT NOT NULL,
+                        templateName TEXT NOT NULL,
+                        notes TEXT,
+                        totalTonnageKg REAL NOT NULL,
+                        durationMinutes INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS workout_sets (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        sessionId INTEGER NOT NULL,
+                        exerciseName TEXT NOT NULL,
+                        tier TEXT NOT NULL,
+                        sets INTEGER NOT NULL,
+                        reps INTEGER NOT NULL,
+                        amrapReps INTEGER,
+                        weightValue REAL NOT NULL,
+                        weightUnit TEXT NOT NULL,
+                        rpe REAL,
+                        completedCleanly INTEGER NOT NULL,
+                        progressionHint TEXT,
+                        orderIndex INTEGER NOT NULL,
+                        FOREIGN KEY(sessionId) REFERENCES workout_sessions(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_workout_sets_sessionId ON workout_sets(sessionId)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -72,7 +186,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "fodmap_bulk.db"
                     )
-                        .addMigrations(MIGRATION_4_5)
+                        .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
                         .addCallback(SeedDatabaseCallback(context.applicationContext))
                         .build()
                     INSTANCE = built
@@ -89,25 +203,164 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
         seedAll(appContext)
     }
 
+    override fun onOpen(db: SupportSQLiteDatabase) {
+        super.onOpen(db)
+        seedMissingDefaults(appContext)
+    }
+
     private fun seedAll(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             val database = AppDatabase.getDatabase(context)
 
-            // Seed / update comprehensive foods database if missing or old version with fewer items
             if (database.foodDao().count() < 80) {
                 database.foodDao().insertAll(loadSeedFoods(context))
             }
 
-            // Seed initial Moroccan local fallback products
             if (database.localProductDao().count() == 0) {
                 database.localProductDao().insertAll(loadInitialMoroccanProducts())
             }
 
-            // Seed default user settings for TDEE & macro targets
             if (database.userSettingsDao().getSettings() == null) {
                 database.userSettingsDao().insertSettings(UserSettingsEntity.default())
             }
 
+            seedTrackerBaselines(database)
+        }
+    }
+
+    private fun seedMissingDefaults(context: Context) {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val database = AppDatabase.getDatabase(context)
+            // Insert calibrated Moroccan staples without overwriting user edits (OnConflictStrategy.IGNORE)
+            database.localProductDao().insertAll(loadInitialMoroccanProducts())
+            seedTrackerBaselines(database)
+        }
+    }
+
+    private suspend fun seedTrackerBaselines(database: AppDatabase) {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+
+        if (database.weightDao().count() == 0) {
+            database.weightDao().upsert(
+                WeightEntryEntity(
+                    date = today,
+                    weightKg = 72.8f,
+                    note = "Seeded baseline morning weight"
+                )
+            )
+        }
+
+        if (database.dailyMetricsDao().getAll().isEmpty()) {
+            database.dailyMetricsDao().upsert(
+                DailyMetricsEntity(
+                    date = today,
+                    weightKg = 72.8f,
+                    ibsScore = 0,
+                    leftWristPain = 0,
+                    shinSoreness = 0,
+                    sleepHours = 7.5f,
+                    notes = "Baseline Phase 1 Elimination check-in"
+                )
+            )
+        }
+
+        if (database.challengeStateDao().getState() == null) {
+            database.challengeStateDao().upsert(ChallengeStateEntity())
+        }
+
+        if (database.workoutDao().countSessions() == 0) {
+            val sets = listOf(
+                WorkoutSetEntity(
+                    sessionId = 0,
+                    exerciseName = "Conventional Barbell Deadlift (Double-Overhand + Straps)",
+                    tier = "T1",
+                    sets = 5,
+                    reps = 3,
+                    amrapReps = 3,
+                    weightValue = 95f,
+                    weightUnit = "kg",
+                    rpe = 8.0f,
+                    completedCleanly = true,
+                    progressionHint = "+2.5–5 kg next session (5x3+ completed)",
+                    orderIndex = 0
+                ),
+                WorkoutSetEntity(
+                    sessionId = 0,
+                    exerciseName = "Seated Neutral-Grip Dumbbell Shoulder Press",
+                    tier = "T2",
+                    sets = 3,
+                    reps = 10,
+                    weightValue = 20f,
+                    weightUnit = "kg",
+                    rpe = 8.0f,
+                    completedCleanly = true,
+                    progressionHint = "+2.5 kg next session (3x10 completed)",
+                    orderIndex = 1
+                ),
+                WorkoutSetEntity(
+                    sessionId = 0,
+                    exerciseName = "Chest-Supported Row Machine (Neutral Grip)",
+                    tier = "T3",
+                    sets = 3,
+                    reps = 15,
+                    amrapReps = 18,
+                    weightValue = 50f,
+                    weightUnit = "kg",
+                    completedCleanly = true,
+                    progressionHint = "Target >= 25 reps on Set 3 AMRAP to increase load",
+                    orderIndex = 2
+                ),
+                WorkoutSetEntity(
+                    sessionId = 0,
+                    exerciseName = "V-Grip Lat Pulldown",
+                    tier = "T3",
+                    sets = 3,
+                    reps = 15,
+                    amrapReps = 18,
+                    weightValue = 120f,
+                    weightUnit = "lbs",
+                    completedCleanly = true,
+                    progressionHint = "Target >= 25 reps on Set 3 AMRAP to increase load",
+                    orderIndex = 3
+                ),
+                WorkoutSetEntity(
+                    sessionId = 0,
+                    exerciseName = "Dumbbell Hammer Curls (Superset)",
+                    tier = "T3",
+                    sets = 3,
+                    reps = 15,
+                    amrapReps = 16,
+                    weightValue = 14f,
+                    weightUnit = "kg",
+                    completedCleanly = true,
+                    progressionHint = "Neutral grip — wrist-safe",
+                    orderIndex = 4
+                ),
+                WorkoutSetEntity(
+                    sessionId = 0,
+                    exerciseName = "Triceps Rope Pushdowns (Superset)",
+                    tier = "T3",
+                    sets = 3,
+                    reps = 15,
+                    amrapReps = 18,
+                    weightValue = 42.5f,
+                    weightUnit = "kg",
+                    completedCleanly = true,
+                    progressionHint = "Target >= 25 reps on Set 3 AMRAP to increase load",
+                    orderIndex = 5
+                )
+            )
+            val totalTonnage = sets.sumOf { it.volumeKg().toDouble() }.toFloat()
+            val sessionId = database.workoutDao().insertSession(
+                WorkoutSessionEntity(
+                    date = today,
+                    templateName = "Deadlift / OHP Day (Wrist-Safe GZCLP)",
+                    notes = "Seeded latest wrist-safe GZCLP session",
+                    totalTonnageKg = totalTonnage,
+                    durationMinutes = 65
+                )
+            )
+            database.workoutDao().insertSets(sets.map { it.copy(sessionId = sessionId) })
         }
     }
 
@@ -139,6 +392,134 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
     private fun loadInitialMoroccanProducts(): List<LocalProductEntity> {
         return listOf(
             LocalProductEntity(
+                barcode = "8906068764903",
+                productName = "Nutberry Peanut Butter (Green-Lid 400g)",
+                brand = "Nutberry",
+                ingredientsText = "Roasted peanuts",
+                risk = FodmapRisk.GREEN,
+                flaggedTriggers = "",
+                primaryFodmapSubgroup = "None (Capped <= 32g/day)",
+                caloriesPer100g = 626f,
+                proteinPer100g = 25.0f,
+                carbsPer100g = 19.0f,
+                fatPer100g = 50.0f,
+                fodmapStatusTag = "CAPPED_GREEN",
+                notes = "Capped Green (<= 32 g/day). Calibrated Moroccan pantry staple.",
+                isCustom = true
+            ),
+            LocalProductEntity(
+                barcode = "6111240000450",
+                productName = "Chergui Sport Protein Yogurt (450g Bottle)",
+                brand = "Chergui",
+                ingredientsText = "Lactose-free skimmed milk, milk proteins, ferments",
+                risk = FodmapRisk.GREEN,
+                flaggedTriggers = "",
+                primaryFodmapSubgroup = "Lactose-Free",
+                caloriesPer100g = 60f,
+                proteinPer100g = 8.0f,
+                carbsPer100g = 5.29f,
+                fatPer100g = 0.71f,
+                fodmapStatusTag = "PHASE_1_GREEN",
+                notes = "Phase 1 Green (Lactose-Free). 450g bottle = 270 kcal | 36.0g P | 23.8g C | 3.2g F.",
+                isCustom = true
+            ),
+            LocalProductEntity(
+                barcode = "6111000000550",
+                productName = "Pan-Cooking EVOO (2 Household Tbsp = 6ml / 5.5g)",
+                brand = "Moroccan Terroir",
+                ingredientsText = "100% extra virgin olive oil",
+                risk = FodmapRisk.GREEN,
+                flaggedTriggers = "",
+                primaryFodmapSubgroup = "None",
+                caloriesPer100g = 884f,
+                proteinPer100g = 0f,
+                carbsPer100g = 0f,
+                fatPer100g = 100f,
+                fodmapStatusTag = "PHASE_1_GREEN",
+                notes = "Phase 1 Green. Default 5.5g serving (2 household tbsp) = 49 kcal | 5.5g F.",
+                isCustom = true
+            ),
+            LocalProductEntity(
+                barcode = "6111000000260",
+                productName = "Gezzar Grilled Kefta Nature (30 DH / ~260g)",
+                brand = "Butcher / Gezzar",
+                ingredientsText = "Ground beef, salt, cumin (bla bsla, bla touma, bla chermoula)",
+                risk = FodmapRisk.GREEN,
+                flaggedTriggers = "",
+                primaryFodmapSubgroup = "None",
+                caloriesPer100g = 250f,
+                proteinPer100g = 19.0f,
+                carbsPer100g = 0f,
+                fatPer100g = 19.0f,
+                fodmapStatusTag = "PHASE_1_GREEN",
+                notes = "Phase 1 Green (bla bsla, bla touma, bla chermoula). 260g portion = 650 kcal | 49.4g P | 0g C | 49.4g F.",
+                isCustom = true
+            ),
+            LocalProductEntity(
+                barcode = "6111000000300",
+                productName = "Plain Rolled Oats (Dry)",
+                brand = "Pantry Staple",
+                ingredientsText = "100% whole grain rolled oats",
+                risk = FodmapRisk.GREEN,
+                flaggedTriggers = "",
+                primaryFodmapSubgroup = "Fructans / GOS (Capped <= 30g/day)",
+                caloriesPer100g = 389f,
+                proteinPer100g = 13.2f,
+                carbsPer100g = 67.7f,
+                fatPer100g = 6.9f,
+                fodmapStatusTag = "CAPPED_GREEN",
+                notes = "Capped Green (<= 30 g/day dry).",
+                isCustom = true
+            ),
+            LocalProductEntity(
+                barcode = "6111000000360",
+                productName = "White / Basmati Rice (Dry)",
+                brand = "Pantry Staple",
+                ingredientsText = "100% white basmati rice",
+                risk = FodmapRisk.GREEN,
+                flaggedTriggers = "",
+                primaryFodmapSubgroup = "None",
+                caloriesPer100g = 360f,
+                proteinPer100g = 7.0f,
+                carbsPer100g = 80.0f,
+                fatPer100g = 0.6f,
+                fodmapStatusTag = "PHASE_1_GREEN",
+                notes = "Phase 1 Green. Zero FODMAP primary bulking carb.",
+                isCustom = true
+            ),
+            LocalProductEntity(
+                barcode = "6111000000072",
+                productName = "Whole Egg (1 Large ~55g)",
+                brand = "Pantry Staple",
+                ingredientsText = "Whole chicken egg",
+                risk = FodmapRisk.GREEN,
+                flaggedTriggers = "",
+                primaryFodmapSubgroup = "Sulfur / Portion Capped (<= 4 eggs/day)",
+                caloriesPer100g = 131f,
+                proteinPer100g = 11.45f,
+                carbsPer100g = 0.73f,
+                fatPer100g = 8.73f,
+                fodmapStatusTag = "CAPPED_GREEN",
+                notes = "Capped Green (<= 4/day). 1 large egg (~55g) = 72 kcal | 6.3g P | 0.4g C | 4.8g F.",
+                isCustom = true
+            ),
+            LocalProductEntity(
+                barcode = "6111035000100",
+                productName = "Perly (Jaouda Nature Sucré / Fromage Frais Sucré 100g)",
+                brand = "Jaouda",
+                ingredientsText = "Pasteurized milk, cream, sugar, lactic ferments",
+                risk = FodmapRisk.AMBER,
+                flaggedTriggers = "Lactose",
+                primaryFodmapSubgroup = "Lactose",
+                caloriesPer100g = 98f,
+                proteinPer100g = 7.4f,
+                carbsPer100g = 10.8f,
+                fatPer100g = 1.8f,
+                fodmapStatusTag = "LACTOSE_CHALLENGE",
+                notes = "Lactose Challenge food. Use during Perly Lactose Step-Up: Day 1 80g, Day 2 160g, Day 3 240-250g.",
+                isCustom = true
+            ),
+            LocalProductEntity(
                 barcode = "6111000000010",
                 productName = "Croquants anis (Fekkas anis)",
                 brand = "Pâtisserie Artisanale",
@@ -150,7 +531,8 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
                 proteinPer100g = 7.5f,
                 carbsPer100g = 72.0f,
                 fatPer100g = 12.0f,
-                notes = "Biscuits croquants marocains à l'anis. Contient de la farine de blé et de l'anis (fructanes). Limiter à 25-30g pour rester en portion verte.",
+                fodmapStatusTag = "HIGH_FODMAP_AVOID",
+                notes = "Biscuits croquants marocains à l'anis. Contient de la farine de blé et de l'anis (fructanes). Éviter en Phase 1 ou limiter à 25-30g.",
                 isCustom = false
             ),
             LocalProductEntity(
@@ -165,7 +547,8 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
                 proteinPer100g = 0.1f,
                 carbsPer100g = 0f,
                 fatPer100g = 0f,
-                notes = "Café pur en grains. Naturellement sans FODMAP. Excellent stimulant pré-entraînement pour le lean bulk.",
+                fodmapStatusTag = "PHASE_1_GREEN",
+                notes = "Café pur en grains. Naturellement sans FODMAP.",
                 isCustom = false
             ),
             LocalProductEntity(
@@ -180,22 +563,8 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
                 proteinPer100g = 12.5f,
                 carbsPer100g = 70.0f,
                 fatPer100g = 2.0f,
-                notes = "Blé dur précuit. Riche en fructanes. Portion verte max: 45g cru (approx 85-90g cuit). Au-delà, risque de ballonnement chez les personnes sensibles aux fructanes.",
-                isCustom = false
-            ),
-            LocalProductEntity(
-                barcode = "6111122233344",
-                productName = "Couscous Dari Moyen",
-                brand = "Dari",
-                ingredientsText = "Semoule de blé dur de qualité supérieure",
-                risk = FodmapRisk.AMBER,
-                flaggedTriggers = "Wheat semolina (Semoule de ble)",
-                primaryFodmapSubgroup = "Fructans (wheat)",
-                caloriesPer100g = 355f,
-                proteinPer100g = 12.0f,
-                carbsPer100g = 72.0f,
-                fatPer100g = 1.5f,
-                notes = "Couscous marocain traditionnel au blé dur. Limiter à 60g cuit ou remplacer par du couscous de maïs pour un plat 100% vert.",
+                fodmapStatusTag = "HIGH_FODMAP_AVOID",
+                notes = "Blé dur précuit. Riche en fructanes.",
                 isCustom = false
             ),
             LocalProductEntity(
@@ -210,22 +579,8 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
                 proteinPer100g = 0f,
                 carbsPer100g = 0f,
                 fatPer100g = 100f,
-                notes = "Huile d'olive pure du Maroc. 0 FODMAP. Source idéale de lipides mono-insaturés pour augmenter facilement les calories en prise de masse.",
-                isCustom = false
-            ),
-            LocalProductEntity(
-                barcode = "6111122233368",
-                productName = "Raibi Jamila",
-                brand = "Centrale Danone",
-                ingredientsText = "Lait fermenté, sucre, eau, arôme grenadine, colorants naturels.",
-                risk = FodmapRisk.AMBER,
-                flaggedTriggers = "Fermented milk (Lait fermente / Lactose)",
-                primaryFodmapSubgroup = "Lactose",
-                caloriesPer100g = 82f,
-                proteinPer100g = 2.8f,
-                carbsPer100g = 14.0f,
-                fatPer100g = 1.6f,
-                notes = "Lait fermenté à la grenadine très populaire au Maroc. Contient du lactose non filtré. Portion tolérée: 20-30ml ou prendre avec enzyme lactase.",
+                fodmapStatusTag = "PHASE_1_GREEN",
+                notes = "Huile d'olive pure du Maroc. 0 FODMAP.",
                 isCustom = false
             )
         )

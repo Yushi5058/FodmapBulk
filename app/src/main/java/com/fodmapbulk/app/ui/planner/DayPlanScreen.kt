@@ -29,9 +29,17 @@ import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Switch
+import com.fodmapbulk.app.data.local.ChallengeStateEntity
+import com.fodmapbulk.app.data.local.SavedMealEntity
 import com.fodmapbulk.app.domain.engine.FodmapClassifier
+import com.fodmapbulk.app.domain.engine.GuardrailSummary
+import com.fodmapbulk.app.domain.model.FodmapStatusTag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -89,6 +97,9 @@ fun DayPlanScreen(
     val settings by viewModel.settings.collectAsState()
     val fridgeItems by viewModel.fridgeItems.collectAsState()
     val meals by viewModel.meals.collectAsState()
+    val savedMeals by viewModel.savedMeals.collectAsState()
+    val challengeState by viewModel.challengeState.collectAsState()
+    val guardrailSummary by viewModel.guardrailSummary.collectAsState()
 
     // Aggregate daily consumed macros
     val totalCalories = meals.sumOf { it.calories.toDouble() }.toFloat()
@@ -173,10 +184,20 @@ fun DayPlanScreen(
                 onToggleMealReminder = viewModel::toggleMealReminder,
                 onSelectCycleDay = viewModel::selectCycleDay,
                 onGenerateFromFridge = viewModel::generatePlanFromFridge,
+                onCopyPreviousDay = viewModel::copyPreviousDay,
                 onAddMealClick = viewModel::openAddMealDialog,
                 onEditMeal = viewModel::openEditMealDialog,
+                onSaveMealAsReusable = viewModel::saveMealAsReusable,
                 onDeleteMeal = viewModel::deleteMeal,
-                onClearToday = viewModel::clearMealsToday
+                onClearToday = viewModel::clearMealsToday,
+                guardrailSummary = guardrailSummary,
+                challengeState = challengeState,
+                savedMeals = savedMeals,
+                onToggleChallenge = viewModel::toggleLactoseChallenge,
+                onLogChallengeDose = viewModel::logChallengeDose,
+                onResetChallenge = viewModel::resetChallenge,
+                onLogSavedMeal = { viewModel.logSavedMeal(it) },
+                onDeleteSavedMeal = viewModel::deleteSavedMeal
             )
             1 -> FridgeSetupContent(
                 items = fridgeItems,
@@ -240,10 +261,20 @@ private fun TrackerAndMealsContent(
     onToggleMealReminder: () -> Unit,
     onSelectCycleDay: (Int) -> Unit,
     onGenerateFromFridge: () -> Unit,
+    onCopyPreviousDay: () -> Unit,
     onAddMealClick: () -> Unit,
     onEditMeal: (DayPlanMealEntity) -> Unit,
+    onSaveMealAsReusable: (DayPlanMealEntity) -> Unit,
     onDeleteMeal: (DayPlanMealEntity) -> Unit,
-    onClearToday: () -> Unit
+    onClearToday: () -> Unit,
+    guardrailSummary: GuardrailSummary,
+    challengeState: ChallengeStateEntity,
+    savedMeals: List<SavedMealEntity>,
+    onToggleChallenge: (Boolean) -> Unit,
+    onLogChallengeDose: (Int, Int) -> Unit,
+    onResetChallenge: () -> Unit,
+    onLogSavedMeal: (SavedMealEntity) -> Unit,
+    onDeleteSavedMeal: (SavedMealEntity) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -368,11 +399,11 @@ private fun TrackerAndMealsContent(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         MacroProgressBar(
-                            label = "Protein",
+                            label = if (totalProtein >= 140f) "Protein ✓" else "Protein",
                             current = totalProtein,
                             target = targetProtein,
                             unit = "g",
-                            color = Color(0xFF2196F3),
+                            color = if (totalProtein >= 140f) FodmapGreen else Color(0xFF2196F3),
                             modifier = Modifier.weight(1f)
                         )
                         MacroProgressBar(
@@ -420,29 +451,90 @@ private fun TrackerAndMealsContent(
             }
         }
 
-        // Action Buttons: Generate from Pantry & Add Food
+        // Action Buttons: Generate from Pantry, Copy Previous Day & Log Food
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onGenerateFromFridge,
-                    modifier = Modifier.weight(1.3f),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Build Plan from Pantry", fontSize = 12.sp)
+                    Button(
+                        onClick = onGenerateFromFridge,
+                        modifier = Modifier.weight(1.3f),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Build Plan from Pantry", fontSize = 12.sp)
+                    }
+
+                    OutlinedButton(
+                        onClick = onAddMealClick,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Log Food", fontSize = 12.sp)
+                    }
                 }
 
                 OutlinedButton(
-                    onClick = onAddMealClick,
-                    modifier = Modifier.weight(1f)
+                    onClick = onCopyPreviousDay,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Log Food", fontSize = 12.sp)
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Copy Previous Day Meals", fontSize = 12.sp)
+                }
+            }
+        }
+
+        // Monash Phase 1 Daily FODMAP Cap Guardrails Card
+        item {
+            FodmapGuardrailsCard(guardrailSummary = guardrailSummary)
+        }
+
+        // Perly Lactose Reintroduction Challenge Mode
+        item {
+            LactoseChallengeCard(
+                challengeState = challengeState,
+                onToggleChallenge = onToggleChallenge,
+                onLogDose = onLogChallengeDose,
+                onReset = onResetChallenge
+            )
+        }
+
+        // Reusable Saved Meals Quick-Log
+        if (savedMeals.isNotEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Reusable Saved Meals (Tap to Log)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        savedMeals.take(5).forEach { saved ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(
+                                    onClick = { onLogSavedMeal(saved) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = "+ ${saved.title} (${saved.calories.toInt()} kcal, ${saved.protein.toInt()}g P)",
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                IconButton(onClick = { onDeleteSavedMeal(saved) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete Saved", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -553,6 +645,7 @@ private fun TrackerAndMealsContent(
                                 MealRowItem(
                                     meal = meal,
                                     onEdit = { onEditMeal(meal) },
+                                    onSaveReusable = { onSaveMealAsReusable(meal) },
                                     onDelete = { onDeleteMeal(meal) }
                                 )
                             }
@@ -602,9 +695,192 @@ private fun MacroProgressBar(
 }
 
 @Composable
+private fun FodmapGuardrailsCard(guardrailSummary: GuardrailSummary) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (guardrailSummary.hasWarnings) FodmapAmber.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Monash Phase 1 Daily Cap Guardrails",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                if (guardrailSummary.hasWarnings) {
+                    Surface(
+                        color = FodmapAmber.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "Cap Warning",
+                            color = FodmapAmber,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            guardrailSummary.caps.forEach { cap ->
+                val color = when (cap.status) {
+                    FodmapRisk.GREEN -> FodmapGreen
+                    FodmapRisk.AMBER -> FodmapAmber
+                    FodmapRisk.RED -> FodmapRed
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = cap.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = cap.hint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = color,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (guardrailSummary.avoidItemsLogged.isNotEmpty()) {
+                Surface(
+                    color = FodmapRed.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = FodmapRed, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "High-FODMAP / Avoid logged: ${guardrailSummary.avoidItemsLogged.joinToString()}",
+                            color = FodmapRed,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LactoseChallengeCard(
+    challengeState: ChallengeStateEntity,
+    onToggleChallenge: (Boolean) -> Unit,
+    onLogDose: (Int, Int) -> Unit,
+    onReset: () -> Unit
+) {
+    val now = System.currentTimeMillis()
+    val elapsedMs = if (challengeState.lastDoseAtMillis > 0L) (now - challengeState.lastDoseAtMillis).coerceAtLeast(0L) else 0L
+    val twentyFourHoursMs = 24L * 60L * 60L * 1000L
+    val remainingMs = (twentyFourHoursMs - elapsedMs).coerceAtLeast(0L)
+    val remainingHours = (remainingMs / (60L * 60L * 1000L)).toInt()
+    val remainingMins = ((remainingMs % (60L * 60L * 1000L)) / (60L * 1000L)).toInt()
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = challengeState.challengeName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Day 1: 80g • Day 2: 160g • Day 3: 240–250g",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = challengeState.isActive,
+                    onCheckedChange = onToggleChallenge
+                )
+            }
+
+            if (challengeState.isActive) {
+                challengeState.resetWarningMessage?.let { warn ->
+                    Surface(
+                        color = FodmapRed.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = warn,
+                                color = FodmapRed,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            TextButton(onClick = onReset) {
+                                Text("Reset / Postpone Test", color = FodmapRed, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+
+                if (challengeState.lastDoseAtMillis > 0L) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = if (remainingMs > 0L) {
+                                "24h Symptom Readout Timer: ${remainingHours}h ${remainingMins}m left (Day ${challengeState.currentDay}, ${challengeState.lastDoseGrams}g)"
+                            } else {
+                                "24h window complete! Safe to advance or log symptom outcome."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(onClick = { onLogDose(1, 80) }, modifier = Modifier.weight(1f)) {
+                        Text("D1 80g", fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = { onLogDose(2, 160) }, modifier = Modifier.weight(1f)) {
+                        Text("D2 160g", fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = { onLogDose(3, 245) }, modifier = Modifier.weight(1f)) {
+                        Text("D3 245g", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MealRowItem(
     meal: DayPlanMealEntity,
     onEdit: () -> Unit,
+    onSaveReusable: () -> Unit,
     onDelete: () -> Unit
 ) {
     val riskColor = when (meal.risk) {
@@ -612,6 +888,7 @@ private fun MealRowItem(
         FodmapRisk.AMBER -> FodmapAmber
         FodmapRisk.RED -> FodmapRed
     }
+    val statusTag = FodmapStatusTag.fromString(meal.fodmapStatusTag)
 
     Row(
         modifier = Modifier
@@ -639,10 +916,19 @@ private fun MealRowItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    text = statusTag.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = riskColor,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
 
         Row {
+            IconButton(onClick = onSaveReusable) {
+                Icon(Icons.Default.BookmarkAdd, contentDescription = "Save as Reusable Meal", tint = MaterialTheme.colorScheme.secondary)
+            }
             IconButton(onClick = onEdit) {
                 Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
             }
@@ -973,7 +1259,7 @@ private fun AddMealDialog(
                         expanded = mealTypeExpanded,
                         onDismissRequest = { mealTypeExpanded = false }
                     ) {
-                        listOf("Breakfast", "Lunch", "Pre-Workout Snack", "Dinner", "Post-Workout / Evening").forEach { t ->
+                        listOf("Breakfast", "Mid-Day", "Lunch", "Pre-Gym", "Dinner", "Snacks").forEach { t ->
                             DropdownMenuItem(
                                 text = { Text(t) },
                                 onClick = {

@@ -2,6 +2,7 @@ package com.fodmapbulk.app.domain.engine
 
 import com.fodmapbulk.app.data.local.FoodEntity
 import com.fodmapbulk.app.domain.model.FodmapRisk
+import com.fodmapbulk.app.domain.model.FodmapStatusTag
 import java.text.Normalizer
 
 data class FodmapClassificationResult(
@@ -64,6 +65,28 @@ object FodmapClassifier {
             category = category,
             clinicalReason = reason
         )
+    }
+
+    fun classifyStatusTag(foodName: String, ingredientsText: String? = null): FodmapStatusTag {
+        val norm = normalize("$foodName ${ingredientsText.orEmpty()}")
+        if (containsAny(norm, "perly", "jaouda", "fromage frais", "raibi", "lactose challenge")) {
+            return FodmapStatusTag.LACTOSE_CHALLENGE
+        }
+        if (containsAny(norm, "oats", "avoine", "nutberry", "peanut butter", "beurre de cacahuete", "banana", "banane", "egg", "oeuf", "tuna", "thon", "sardine")) {
+            return FodmapStatusTag.CAPPED_GREEN
+        }
+        val analysis = FodmapRuleEngine.analyzePackaged(ingredientsText ?: foodName, foodName)
+        return when (analysis.risk) {
+            FodmapRisk.RED -> FodmapStatusTag.HIGH_FODMAP_AVOID
+            FodmapRisk.AMBER -> {
+                if (containsAny(norm, "wheat", "ble", "garlic", "ail", "onion", "oignon", "gullon", "bimo", "ben laban", "bbq", "cream sauce", "date", "datte")) {
+                    FodmapStatusTag.HIGH_FODMAP_AVOID
+                } else {
+                    FodmapStatusTag.CAPPED_GREEN
+                }
+            }
+            FodmapRisk.GREEN -> FodmapStatusTag.PHASE_1_GREEN
+        }
     }
 
     private fun mapCategory(cat: String, name: String): String {

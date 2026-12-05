@@ -3,10 +3,28 @@ package com.fodmapbulk.app.data.repository
 import com.fodmapbulk.app.data.local.LocalProductDao
 import com.fodmapbulk.app.data.local.LocalProductEntity
 import com.fodmapbulk.app.data.remote.OpenFoodFactsApi
+import com.fodmapbulk.app.domain.engine.FodmapClassifier
 import com.fodmapbulk.app.domain.engine.FodmapRuleEngine
 import com.fodmapbulk.app.domain.model.AnalysisResult
 import com.fodmapbulk.app.domain.model.FodmapRisk
 import kotlinx.coroutines.flow.Flow
+
+data class OFFSearchItem(
+    val barcode: String,
+    val productName: String,
+    val brands: String?,
+    val ingredientsText: String?,
+    val caloriesPer100g: Float,
+    val proteinPer100g: Float,
+    val carbsPer100g: Float,
+    val fatPer100g: Float,
+    val sugarsPer100g: Float?,
+    val fiberPer100g: Float?,
+    val sodiumPer100g: Float?,
+    val risk: FodmapRisk,
+    val statusTagLabel: String,
+    val clinicalNotes: String
+)
 
 class ProductScannerRepository(
     private val api: OpenFoodFactsApi,
@@ -62,12 +80,17 @@ class ProductScannerRepository(
                 val prot = nutriments?.proteins100g ?: 0f
                 val carbs = nutriments?.carbohydrates100g ?: 0f
                 val fat = nutriments?.fat100g ?: 0f
+                val sugars = nutriments?.sugars100g
+                val fiber = nutriments?.fiber100g
+                val sodium = nutriments?.sodium100g
+                val statusTag = FodmapClassifier.classifyStatusTag(name, ingredientsText)
 
                 // Cache in local products for offline access
                 localProductDao.insertOrUpdate(
                     LocalProductEntity(
                         barcode = barcode,
                         productName = name,
+                        brand = product.brands,
                         ingredientsText = ingredientsText,
                         risk = finalResult.risk,
                         flaggedTriggers = finalResult.flaggedTriggers.joinToString(", "),
@@ -76,6 +99,10 @@ class ProductScannerRepository(
                         proteinPer100g = prot,
                         carbsPer100g = carbs,
                         fatPer100g = fat,
+                        sugarsPer100g = sugars,
+                        fiberPer100g = fiber,
+                        sodiumPer100g = sodium,
+                        fodmapStatusTag = statusTag.name,
                         notes = finalResult.clinicalNotes,
                         isCustom = false
                     )
@@ -88,6 +115,67 @@ class ProductScannerRepository(
         } catch (e: Exception) {
             Result.failure(if (e is retrofit2.HttpException && e.code() == 404) ProductNotFoundException(barcode) else e)
         }
+    }
+
+    suspend fun searchRemoteProducts(query: String): Result<List<OFFSearchItem>> {
+        val clean = query.trim()
+        if (clean.isBlank()) return Result.success(emptyList())
+        return try {
+            val response = api.searchProducts(clean)
+            val items = response.products.orEmpty().mapNotNull { product ->
+                val code = product.code?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val name = product.productName ?: product.productNameFr ?: return@mapNotNull null
+                val ing = product.ingredientsText ?: product.ingredientsTextFr
+                val analysis = engine.analyzePackaged(ing, name)
+                val statusTag = FodmapClassifier.classifyStatusTag(name, ing)
+                val n = product.nutriments
+                OFFSearchItem(
+                    barcode = code,
+                    productName = name,
+                    brands = product.brands,
+                    ingredientsText = ing,
+                    caloriesPer100g = n?.energyKcal100g ?: 0f,
+                    proteinPer100g = n?.proteins100g ?: 0f,
+                    carbsPer100g = n?.carbohydrates100g ?: 0f,
+                    fatPer100g = n?.fat100g ?: 0f,
+                    sugarsPer100g = n?.sugars100g,
+                    fiberPer100g = n?.fiber100g,
+                    sodiumPer100g = n?.sodium100g,
+                    risk = analysis.risk,
+                    statusTagLabel = statusTag.label,
+                    clinicalNotes = analysis.clinicalNotes
+                )
+            }
+            Result.success(items)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveOffProductToLocal(item: OFFSearchItem) {
+        val analysis = engine.analyzePackaged(item.ingredientsText, item.productName)
+        val statusTag = FodmapClassifier.classifyStatusTag(item.productName, item.ingredientsText)
+        localProductDao.insertOrUpdate(
+            LocalProductEntity(
+                barcode = item.barcode,
+                productName = item.productName,
+                brand = item.brands,
+                ingredientsText = item.ingredientsText,
+                risk = item.risk,
+                flaggedTriggers = analysis.flaggedTriggers.joinToString(", "),
+                primaryFodmapSubgroup = statusTag.label,
+                caloriesPer100g = item.caloriesPer100g,
+                proteinPer100g = item.proteinPer100g,
+                carbsPer100g = item.carbsPer100g,
+                fatPer100g = item.fatPer100g,
+                sugarsPer100g = item.sugarsPer100g,
+                fiberPer100g = item.fiberPer100g,
+                sodiumPer100g = item.sodiumPer100g,
+                fodmapStatusTag = statusTag.name,
+                notes = item.clinicalNotes,
+                isCustom = true
+            )
+        )
     }
 
     suspend fun saveCustomProduct(

@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fodmapbulk.app.FodmapBulkApp
+import com.fodmapbulk.app.data.local.DailyMetricsDao
+import com.fodmapbulk.app.data.local.DailyMetricsEntity
 import com.fodmapbulk.app.data.local.DailyNutritionAggregate
 import com.fodmapbulk.app.data.local.UserSettingsDao
 import com.fodmapbulk.app.data.local.UserSettingsEntity
@@ -26,7 +28,8 @@ private const val RECENT_WEIGH_IN_LIMIT = 8
 
 class ProgressViewModel(
     private val repository: ProgressRepository,
-    settingsDao: UserSettingsDao
+    settingsDao: UserSettingsDao,
+    private val dailyMetricsDao: DailyMetricsDao = FodmapBulkApp.container.dailyMetricsDao
 ) : ViewModel() {
 
     private val _selectedPeriod = MutableStateFlow(ProgressPeriod.WEEK)
@@ -84,6 +87,57 @@ class ProgressViewModel(
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = emptyList()
             )
+
+    val rolling7DayAvgKg: StateFlow<Float?> =
+        weights.map { entries ->
+            val last7 = entries.takeLast(7)
+            if (last7.isEmpty()) null else last7.map { it.weightKg }.average().toFloat()
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = null
+        )
+
+    val dailyMetricsHistory: StateFlow<List<DailyMetricsEntity>> =
+        dailyMetricsDao.observeAll()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyList()
+            )
+
+    fun saveDailyCheckIn(
+        date: String,
+        weightKg: Float?,
+        ibsScore: Int,
+        leftWristPain: Int,
+        shinSoreness: Int,
+        sleepHours: Float?,
+        bedtime: String?,
+        wakeTime: String?,
+        medicationNote: String?,
+        notes: String?
+    ) {
+        viewModelScope.launch {
+            dailyMetricsDao.upsert(
+                DailyMetricsEntity(
+                    date = date,
+                    weightKg = weightKg,
+                    ibsScore = ibsScore.coerceIn(0, 10),
+                    leftWristPain = leftWristPain.coerceIn(0, 10),
+                    shinSoreness = shinSoreness.coerceIn(0, 10),
+                    sleepHours = sleepHours,
+                    bedtime = bedtime?.trim()?.ifBlank { null },
+                    wakeTime = wakeTime?.trim()?.ifBlank { null },
+                    medicationNote = medicationNote?.trim()?.ifBlank { null },
+                    notes = notes?.trim()?.ifBlank { null }
+                )
+            )
+            if (weightKg != null) {
+                repository.saveWeight(date, weightKg)
+            }
+        }
+    }
 
     fun selectPeriod(period: ProgressPeriod) {
         _selectedPeriod.value = period

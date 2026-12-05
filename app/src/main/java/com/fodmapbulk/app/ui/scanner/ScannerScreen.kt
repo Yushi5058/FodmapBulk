@@ -1,7 +1,9 @@
 package com.fodmapbulk.app.ui.scanner
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,10 +81,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fodmapbulk.app.FodmapBulkApp
 import com.fodmapbulk.app.data.local.LocalProductEntity
+import com.fodmapbulk.app.data.repository.OFFSearchItem
 import com.fodmapbulk.app.domain.engine.IngredientOcrParser
 import com.fodmapbulk.app.domain.engine.NutritionTableOcrParser
 import com.fodmapbulk.app.domain.model.AnalysisResult
 import com.fodmapbulk.app.domain.model.FodmapRisk
+import com.fodmapbulk.app.domain.model.FodmapStatusTag
 import com.fodmapbulk.app.domain.ocr.OcrLabelAnalysis
 import com.fodmapbulk.app.ui.lookup.LookupScreen
 import com.fodmapbulk.app.ui.theme.FodmapAmber
@@ -154,7 +158,10 @@ fun ScannerScreen(
                 onBarcodeScanned = viewModel::onBarcodeScanned,
                 onSelectLocalProduct = viewModel::selectLocalProduct,
                 onOpenAddDialog = viewModel::openAddProductDialog,
-                onClearResult = viewModel::clearScanResult
+                onClearResult = viewModel::clearScanResult,
+                onUpdateOffQuery = viewModel::updateOffSearchQuery,
+                onSearchOff = viewModel::searchOpenFoodFacts,
+                onSaveOffItem = viewModel::saveOffItemToLocal
             )
             2 -> OcrLabelScannerModeView(
                 state = state,
@@ -188,9 +195,13 @@ private fun BarcodeScannerModeView(
     onBarcodeScanned: (String) -> Unit,
     onSelectLocalProduct: (LocalProductEntity) -> Unit,
     onOpenAddDialog: (String?) -> Unit,
-    onClearResult: () -> Unit
+    onClearResult: () -> Unit,
+    onUpdateOffQuery: (String) -> Unit,
+    onSearchOff: () -> Unit,
+    onSaveOffItem: (OFFSearchItem) -> Unit
 ) {
     var manualBarcode by remember { mutableStateOf("") }
+    val context = LocalContext.current
 
     val scanLauncher = rememberLauncherForActivityResult(
         contract = ScanContract()
@@ -217,7 +228,7 @@ private fun BarcodeScannerModeView(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Queries local Moroccan catalog first, then Open Food Facts v2 with 'User-Agent: FodmapBulkApp - Android - Version 1.0'. Compatible with portrait / auto-rotate.",
+                        text = "Queries local Moroccan catalog first, then Open Food Facts v2 with 'User-Agent: FodmapBulk/1.0'. Compatible with portrait / auto-rotate.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -277,6 +288,116 @@ private fun BarcodeScannerModeView(
                 Icon(Icons.Default.DocumentScanner, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Add Unknown Product Manually / via OCR")
+            }
+        }
+
+        // Live Open Food Facts Search
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Live Open Food Facts Search",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = state.offSearchQuery,
+                            onValueChange = onUpdateOffQuery,
+                            label = { Text("Search product name (e.g. Nutberry, Oats)") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        Button(onClick = onSearchOff, enabled = !state.isSearchingOff && state.offSearchQuery.isNotBlank()) {
+                            Icon(Icons.Default.Search, contentDescription = "Search OFF")
+                        }
+                    }
+                    if (state.isSearchingOff) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    }
+                }
+            }
+        }
+
+        if (state.offSearchResults.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Open Food Facts Results (${state.offSearchResults.size}):",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            items(state.offSearchResults, key = { "off_${it.barcode}" }) { offItem ->
+                val badgeColor = when (offItem.risk) {
+                    FodmapRisk.GREEN -> FodmapGreen
+                    FodmapRisk.AMBER -> FodmapAmber
+                    FodmapRisk.RED -> FodmapRed
+                }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(offItem.productName, fontWeight = FontWeight.Bold)
+                                offItem.brands?.let {
+                                    Text("Brand: $it", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text(
+                                    text = "${offItem.caloriesPer100g.toInt()} kcal | P:${offItem.proteinPer100g.toInt()}g C:${offItem.carbsPer100g.toInt()}g F:${offItem.fatPer100g.toInt()}g per 100g",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Status: ${offItem.statusTagLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = badgeColor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Surface(
+                                color = badgeColor.copy(alpha = 0.15f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = offItem.risk.name,
+                                    color = badgeColor,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { onSaveOffItem(offItem) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Save to Local Custom Foods", fontSize = 11.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://world.openfoodfacts.org/product/${offItem.barcode}")
+                                    )
+                                    context.startActivity(intent)
+                                }
+                            ) {
+                                Text("Edit on OFF", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -861,6 +982,21 @@ fun ScanResultCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                result.barcode?.let { code ->
+                    val ctx = LocalContext.current
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://world.openfoodfacts.org/product/$code")
+                            )
+                            ctx.startActivity(intent)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Edit / Contribute on Open Food Facts")
+                    }
                 }
             }
         }

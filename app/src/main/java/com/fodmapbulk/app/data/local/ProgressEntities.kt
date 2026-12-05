@@ -32,6 +32,12 @@ interface WeightDao {
     @Query("SELECT * FROM weight_entries ORDER BY date ASC")
     fun observeWeights(): Flow<List<WeightEntryEntity>>
 
+    @Query("SELECT * FROM weight_entries ORDER BY date ASC")
+    suspend fun getAllWeights(): List<WeightEntryEntity>
+
+    @Query("SELECT COUNT(*) FROM weight_entries")
+    suspend fun count(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: WeightEntryEntity)
 

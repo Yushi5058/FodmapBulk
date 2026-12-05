@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fodmapbulk.app.data.local.LocalProductEntity
+import com.fodmapbulk.app.data.repository.OFFSearchItem
 import com.fodmapbulk.app.data.repository.ProductNotFoundException
 import com.fodmapbulk.app.data.repository.ProductScannerRepository
 import com.fodmapbulk.app.domain.engine.IngredientOcrParser
@@ -39,7 +40,11 @@ data class ScannerUiState(
     val ocrParsedCarbs: Float = 0f,
     val ocrParsedFat: Float = 0f,
     val ocrDetectedRisk: FodmapRisk = FodmapRisk.GREEN,
-    val ocrDetectedTriggers: String = ""
+    val ocrDetectedTriggers: String = "",
+    // Live Open Food Facts Search
+    val offSearchQuery: String = "",
+    val offSearchResults: List<OFFSearchItem> = emptyList(),
+    val isSearchingOff: Boolean = false
 )
 
 class ScannerViewModel(private val repository: ProductScannerRepository) : ViewModel() {
@@ -234,6 +239,46 @@ class ScannerViewModel(private val repository: ProductScannerRepository) : ViewM
                     showAddDialog = false,
                     notificationMessage = "✓ Saved '$name' to Local Database!"
                 )
+            }
+        }
+    }
+
+    fun updateOffSearchQuery(query: String) {
+        _uiState.update { it.copy(offSearchQuery = query) }
+    }
+
+    fun searchOpenFoodFacts() {
+        val q = _uiState.value.offSearchQuery.trim()
+        if (q.isBlank()) return
+        _uiState.update { it.copy(isSearchingOff = true, error = null) }
+        viewModelScope.launch {
+            repository.searchRemoteProducts(q).fold(
+                onSuccess = { items ->
+                    _uiState.update {
+                        it.copy(
+                            isSearchingOff = false,
+                            offSearchResults = items,
+                            notificationMessage = if (items.isEmpty()) "No Open Food Facts matches for '$q'." else null
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _uiState.update {
+                        it.copy(
+                            isSearchingOff = false,
+                            error = "OFF search failed: ${e.message ?: "Network error"}"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun saveOffItemToLocal(item: OFFSearchItem) {
+        viewModelScope.launch {
+            repository.saveOffProductToLocal(item)
+            _uiState.update {
+                it.copy(notificationMessage = "✓ Saved '${item.productName}' to Local Custom Foods!")
             }
         }
     }

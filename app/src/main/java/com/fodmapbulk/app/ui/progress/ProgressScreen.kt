@@ -25,10 +25,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fodmapbulk.app.data.local.DailyMetricsEntity
 import com.fodmapbulk.app.data.local.DailyNutritionAggregate
 import com.fodmapbulk.app.data.local.WeightEntryEntity
 import com.fodmapbulk.app.domain.engine.PeriodStats
@@ -62,6 +65,8 @@ fun ProgressScreen(
     val target by viewModel.targetMacros.collectAsState()
     val recentWeights by viewModel.recentWeights.collectAsState()
     val chartTotals by viewModel.chartTotals.collectAsState()
+    val rolling7DayAvgKg by viewModel.rolling7DayAvgKg.collectAsState()
+    val dailyMetricsHistory by viewModel.dailyMetricsHistory.collectAsState()
 
     LazyColumn(
         modifier = Modifier
@@ -84,6 +89,37 @@ fun ProgressScreen(
 
         item {
             WeightInputCard(onSave = viewModel::saveWeight)
+        }
+
+        item {
+            MorningCheckInCard(
+                rolling7DayAvgKg = rolling7DayAvgKg,
+                onSaveCheckIn = viewModel::saveDailyCheckIn
+            )
+        }
+
+        if (dailyMetricsHistory.isNotEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Recent Biometrics & Symptom Check-Ins",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        dailyMetricsHistory.take(5).forEach { m ->
+                            Text(
+                                text = "${m.date}: ${m.weightKg?.let { "%.1f kg".format(it) } ?: "-"} • IBS ${m.ibsScore}/10 • Wrist ${m.leftWristPain}/10 • Shin ${m.shinSoreness}/10" +
+                                    (m.sleepHours?.let { " • Sleep ${"%.1f".format(it)}h" } ?: ""),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            m.medicationNote?.let { med ->
+                                Text("  Med/Trigger: $med", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -160,6 +196,155 @@ fun ProgressScreen(
                     )
                     MacroBarChart(chartTotals)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MorningCheckInCard(
+    rolling7DayAvgKg: Float?,
+    onSaveCheckIn: (
+        date: String,
+        weightKg: Float?,
+        ibsScore: Int,
+        leftWristPain: Int,
+        shinSoreness: Int,
+        sleepHours: Float?,
+        bedtime: String?,
+        wakeTime: String?,
+        medicationNote: String?,
+        notes: String?
+    ) -> Unit
+) {
+    val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
+    var dateText by rememberSaveable { mutableStateOf(today) }
+    var weightText by rememberSaveable { mutableStateOf("72.8") }
+    var ibsScore by rememberSaveable { mutableFloatStateOf(0f) }
+    var wristPain by rememberSaveable { mutableFloatStateOf(0f) }
+    var shinPain by rememberSaveable { mutableFloatStateOf(0f) }
+    var sleepText by rememberSaveable { mutableStateOf("7.5") }
+    var bedtimeText by rememberSaveable { mutableStateOf("23:30") }
+    var wakeText by rememberSaveable { mutableStateOf("07:00") }
+    var medNote by rememberSaveable { mutableStateOf("") }
+    var notes by rememberSaveable { mutableStateOf("") }
+    var savedBanner by remember { mutableStateOf(false) }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Daily Morning Check-In",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                rolling7DayAvgKg?.let { avg ->
+                    Text(
+                        text = "7d Avg: ${"%.2f".format(avg)} kg",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = dateText,
+                    onValueChange = { dateText = it; savedBanner = false },
+                    label = { Text("Date") },
+                    modifier = Modifier.weight(1.2f),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = weightText,
+                    onValueChange = { weightText = it; savedBanner = false },
+                    label = { Text("Weight (kg)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+            }
+
+            Text("IBS Gut Flare-Up Score: ${ibsScore.toInt()} / 10", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            Slider(value = ibsScore, onValueChange = { ibsScore = it }, valueRange = 0f..10f, steps = 9)
+
+            Text("Left Wrist TFCC / Rotational Pain: ${wristPain.toInt()} / 10", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            Slider(value = wristPain, onValueChange = { wristPain = it }, valueRange = 0f..10f, steps = 9)
+
+            Text("Shin Soreness: ${shinPain.toInt()} / 10", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            Slider(value = shinPain, onValueChange = { shinPain = it }, valueRange = 0f..10f, steps = 9)
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = sleepText,
+                    onValueChange = { sleepText = it },
+                    label = { Text("Sleep (h)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = bedtimeText,
+                    onValueChange = { bedtimeText = it },
+                    label = { Text("Bedtime") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = wakeText,
+                    onValueChange = { wakeText = it },
+                    label = { Text("Wake") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+            }
+
+            OutlinedTextField(
+                value = medNote,
+                onValueChange = { medNote = it },
+                label = { Text("Medication / Triggers (e.g. Kalmacol, Calmagas)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Bowel / Appetite / Recovery Notes") },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Button(
+                onClick = {
+                    onSaveCheckIn(
+                        dateText.ifBlank { today },
+                        weightText.toFloatOrNull(),
+                        ibsScore.toInt(),
+                        wristPain.toInt(),
+                        shinPain.toInt(),
+                        sleepText.toFloatOrNull(),
+                        bedtimeText,
+                        wakeText,
+                        medNote,
+                        notes
+                    )
+                    savedBanner = true
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save Morning Check-In")
+            }
+            if (savedBanner) {
+                Text(
+                    text = "✓ Morning check-in saved!",
+                    color = Color(0xFF2E7D32),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

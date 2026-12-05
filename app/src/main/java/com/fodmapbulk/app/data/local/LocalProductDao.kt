@@ -20,6 +20,9 @@ interface LocalProductDao {
     @Query("SELECT * FROM local_products ORDER BY productName ASC")
     fun getAllProducts(): Flow<List<LocalProductEntity>>
 
+    @Query("SELECT * FROM local_products ORDER BY productName ASC")
+    suspend fun getAllProductsDirect(): List<LocalProductEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdate(product: LocalProductEntity)
 

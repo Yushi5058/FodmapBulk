@@ -4,12 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fodmapbulk.app.FodmapBulkApp
+import com.fodmapbulk.app.data.local.ChallengeStateDao
+import com.fodmapbulk.app.data.local.ChallengeStateEntity
 import com.fodmapbulk.app.data.local.DayPlanDao
 import com.fodmapbulk.app.data.local.DayPlanMealEntity
 import com.fodmapbulk.app.data.local.FridgeItemEntity
+import com.fodmapbulk.app.data.local.SavedMealDao
+import com.fodmapbulk.app.data.local.SavedMealEntity
 import com.fodmapbulk.app.data.local.UserSettingsDao
 import com.fodmapbulk.app.data.local.UserSettingsEntity
 import com.fodmapbulk.app.data.repository.MealPlanRepository
+import com.fodmapbulk.app.domain.engine.FodmapCapGuardrailEngine
+import com.fodmapbulk.app.domain.engine.FodmapClassifier
+import com.fodmapbulk.app.domain.engine.GuardrailSummary
 import com.fodmapbulk.app.domain.model.FodmapRisk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,7 +52,9 @@ data class DayPlanUiState(
 class DayPlanViewModel(
     private val dao: DayPlanDao,
     private val settingsDao: UserSettingsDao,
-    private val mealPlanRepository: MealPlanRepository = FodmapBulkApp.container.mealPlanRepository
+    private val mealPlanRepository: MealPlanRepository = FodmapBulkApp.container.mealPlanRepository,
+    private val savedMealDao: SavedMealDao = FodmapBulkApp.container.savedMealDao,
+    private val challengeStateDao: ChallengeStateDao = FodmapBulkApp.container.challengeStateDao
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(DayPlanUiState())
     val uiState: StateFlow<DayPlanUiState> = _uiState.asStateFlow()
@@ -62,6 +71,21 @@ class DayPlanViewModel(
     val meals: StateFlow<List<DayPlanMealEntity>> = _uiState.flatMapLatest { state ->
         dao.getMealsForDate(state.selectedDate)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val savedMeals: StateFlow<List<SavedMealEntity>> = savedMealDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val challengeState: StateFlow<ChallengeStateEntity> = challengeStateDao.observeState()
+        .combine(MutableStateFlow(ChallengeStateEntity())) { current, default -> current ?: default }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChallengeStateEntity())
+
+    val guardrailSummary: StateFlow<GuardrailSummary> = combine(meals, challengeState) { m, c ->
+        FodmapCapGuardrailEngine.evaluate(m, c)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        FodmapCapGuardrailEngine.evaluate(emptyList(), null)
+    )
 
     fun selectTab(tab: Int) {
         _uiState.update { it.copy(selectedTab = tab) }
@@ -175,21 +199,160 @@ class DayPlanViewModel(
         risk: FodmapRisk = FodmapRisk.GREEN
     ) {
         viewModelScope.launch {
-            mealPlanRepository.insertMeal(
-                DayPlanMealEntity(
-                    date = _uiState.value.selectedDate,
-                    mealType = mealType,
-                    foodName = foodName.trim(),
-                    grams = grams,
-                    calories = calories,
-                    protein = protein,
-                    carbs = carbs,
-                    fat = fat,
-                    stackingLoad = stackingLoad,
-                    risk = risk
+            val statusTag = FodmapClassifier.classifyStatusTag(foodName)
+            val newMeal = DayPlanMealEntity(
+                date = _uiState.value.selectedDate,
+                mealType = mealType,
+                foodName = foodName.trim(),
+                grams = grams,
+                calories = calories,
+                protein = protein,
+                carbs = carbs,
+                fat = fat,
+                stackingLoad = stackingLoad,
+                risk = risk,
+                fodmapStatusTag = statusTag.name
+            )
+            mealPlanRepository.insertMeal(newMeal)
+
+            // Check if an active 24h challenge window was violated by high-FODMAP / unverified dairy
+            val currentChallenge = challengeStateDao.getState()
+            if (currentChallenge != null && currentChallenge.isActive && currentChallenge.lastDoseAtMillis > 0L) {
+                val updatedMeals = meals.value + newMeal
+                val eval = FodmapCapGuardrailEngine.evaluate(updatedMeals, currentChallenge)
+                if (eval.challengeResetWarning != null) {
+                    challengeStateDao.upsert(
+                        currentChallenge.copy(resetWarningMessage = eval.challengeResetWarning)
+                    )
+                }
+            }
+
+            _uiState.update { it.copy(showAddMealDialog = false) }
+        }
+    }
+
+    fun copyPreviousDay() {
+        viewModelScope.launch {
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+            val selected = _uiState.value.selectedDate
+            val prevDate = try {
+                val d = sdf.parse(selected) ?: Date()
+                val cal = Calendar.getInstance().apply {
+                    time = d
+                    add(Calendar.DAY_OF_YEAR, -1)
+                }
+                sdf.format(cal.time)
+            } catch (_: Exception) {
+                return@launch
+            }
+            val prevMeals = dao.getMealsForDateDirect(prevDate)
+            if (prevMeals.isEmpty()) {
+                _uiState.update { it.copy(planGenerationMessage = "No meals found on $prevDate to copy.") }
+                return@launch
+            }
+            for (m in prevMeals) {
+                mealPlanRepository.insertMeal(m.copy(id = 0, date = selected, timestamp = System.currentTimeMillis()))
+            }
+            _uiState.update { it.copy(planGenerationMessage = "✓ Copied ${prevMeals.size} meals from $prevDate!") }
+        }
+    }
+
+    fun saveMealAsReusable(meal: DayPlanMealEntity) {
+        viewModelScope.launch {
+            savedMealDao.insert(
+                SavedMealEntity(
+                    title = "${meal.foodName} (${meal.grams}g)",
+                    mealType = meal.mealType,
+                    foodName = meal.foodName,
+                    grams = meal.grams,
+                    calories = meal.calories,
+                    protein = meal.protein,
+                    carbs = meal.carbs,
+                    fat = meal.fat,
+                    stackingLoad = meal.stackingLoad,
+                    risk = meal.risk,
+                    fodmapStatusTag = meal.fodmapStatusTag
                 )
             )
-            _uiState.update { it.copy(showAddMealDialog = false) }
+            _uiState.update { it.copy(planGenerationMessage = "✓ Saved '${meal.foodName}' as a reusable meal!") }
+        }
+    }
+
+    fun logSavedMeal(saved: SavedMealEntity, mealTypeOverride: String? = null) {
+        addMeal(
+            mealType = mealTypeOverride ?: saved.mealType,
+            foodName = saved.foodName,
+            grams = saved.grams,
+            calories = saved.calories,
+            protein = saved.protein,
+            carbs = saved.carbs,
+            fat = saved.fat,
+            stackingLoad = saved.stackingLoad,
+            risk = saved.risk
+        )
+    }
+
+    fun deleteSavedMeal(saved: SavedMealEntity) {
+        viewModelScope.launch { savedMealDao.delete(saved) }
+    }
+
+    fun toggleLactoseChallenge(active: Boolean) {
+        viewModelScope.launch {
+            val current = challengeStateDao.getState() ?: ChallengeStateEntity()
+            challengeStateDao.upsert(
+                current.copy(
+                    isActive = active,
+                    startedAtMillis = if (active && current.startedAtMillis == 0L) System.currentTimeMillis() else current.startedAtMillis,
+                    resetWarningMessage = if (!active) null else current.resetWarningMessage
+                )
+            )
+        }
+    }
+
+    fun logChallengeDose(day: Int, grams: Int) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val current = challengeStateDao.getState() ?: ChallengeStateEntity()
+            challengeStateDao.upsert(
+                current.copy(
+                    isActive = true,
+                    currentDay = day,
+                    startedAtMillis = if (current.startedAtMillis == 0L) now else current.startedAtMillis,
+                    lastDoseAtMillis = now,
+                    lastDoseGrams = grams,
+                    resetWarningMessage = null
+                )
+            )
+            // Also log Perly into Lunch/Snack for accurate daily nutrition tracking
+            val factor = grams / 100f
+            addMeal(
+                mealType = "Snacks",
+                foodName = "Perly Lactose Challenge (Day $day)",
+                grams = grams,
+                calories = 98f * factor,
+                protein = 7.4f * factor,
+                carbs = 10.8f * factor,
+                fat = 1.8f * factor,
+                stackingLoad = 0.8f,
+                risk = FodmapRisk.AMBER
+            )
+            _uiState.update {
+                it.copy(planGenerationMessage = "⏱️ Perly Day $day ($grams g) logged! 24-hour symptom readout timer started.")
+            }
+        }
+    }
+
+    fun resetChallenge() {
+        viewModelScope.launch {
+            challengeStateDao.upsert(ChallengeStateEntity())
+            _uiState.update { it.copy(planGenerationMessage = "Challenge reset. Return to strict Phase 1 Green baseline.") }
+        }
+    }
+
+    fun updateChallengeNotes(notes: String) {
+        viewModelScope.launch {
+            val current = challengeStateDao.getState() ?: ChallengeStateEntity()
+            challengeStateDao.upsert(current.copy(symptomNotes = notes))
         }
     }
 
@@ -375,12 +538,14 @@ class DayPlanViewModel(
     class Factory(
         private val dao: DayPlanDao = FodmapBulkApp.container.database.dayPlanDao(),
         private val settingsDao: UserSettingsDao = FodmapBulkApp.container.database.userSettingsDao(),
-        private val mealPlanRepository: MealPlanRepository = FodmapBulkApp.container.mealPlanRepository
+        private val mealPlanRepository: MealPlanRepository = FodmapBulkApp.container.mealPlanRepository,
+        private val savedMealDao: SavedMealDao = FodmapBulkApp.container.savedMealDao,
+        private val challengeStateDao: ChallengeStateDao = FodmapBulkApp.container.challengeStateDao
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(DayPlanViewModel::class.java)) {
-                return DayPlanViewModel(dao, settingsDao, mealPlanRepository) as T
+                return DayPlanViewModel(dao, settingsDao, mealPlanRepository, savedMealDao, challengeStateDao) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

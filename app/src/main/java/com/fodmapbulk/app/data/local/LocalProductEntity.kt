@@ -18,6 +18,10 @@ data class LocalProductEntity(
     val proteinPer100g: Float? = null,
     val carbsPer100g: Float? = null,
     val fatPer100g: Float? = null,
+    val sugarsPer100g: Float? = null,
+    val fiberPer100g: Float? = null,
+    val sodiumPer100g: Float? = null,
+    val fodmapStatusTag: String = "PHASE_1_GREEN",
     val notes: String? = null,
     val isCustom: Boolean = false
 )

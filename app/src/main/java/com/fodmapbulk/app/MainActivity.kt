@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Kitchen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
@@ -51,6 +52,7 @@ import com.fodmapbulk.app.ui.planner.DayPlanScreen
 import com.fodmapbulk.app.ui.progress.ProgressScreen
 import com.fodmapbulk.app.ui.scanner.ScannerScreen
 import com.fodmapbulk.app.ui.settings.SettingsScreen
+import com.fodmapbulk.app.ui.workout.WorkoutScreen
 import com.fodmapbulk.app.ui.theme.FodmapBulkTheme
 import com.fodmapbulk.app.ui.theme.FodmapGreen
 
@@ -108,6 +110,15 @@ private fun FodmapBulkAppContent() {
                     }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        navController.navigate(Screen.Workout.route) { launchSingleTop = true }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.FitnessCenter,
+                            contentDescription = "GZCLP Workout",
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                     IconButton(onClick = {
                         navController.navigate(Screen.Budget.route) { launchSingleTop = true }
                     }) {
@@ -180,6 +191,7 @@ private fun FodmapBulkAppContent() {
             composable(Screen.Grocery.route) { GroceryScreen() }
             composable(Screen.Lookup.route) { LookupScreen() }
             composable(Screen.Progress.route) { ProgressScreen() }
+            composable(Screen.Workout.route) { WorkoutScreen() }
             composable(Screen.Settings.route) { SettingsScreen() }
             composable(Screen.Budget.route) { BudgetScreen() }
             composable(Screen.Hub.route) { HubScreen() }

@@ -1,59 +1,61 @@
+<p align="center">
+  <img src="app/src/main/assets/logo/banner.jpg" alt="FodmapBulk Banner" width="100%" />
+</p>
+
 # FodmapBulk
 
-Offline-first Android app for FODMAP-aware athletic lean bulking. Built for HMS devices (e.g. Huawei Nova 11i) with **zero Google Play Services / Firebase dependencies**.
+<p align="center">
+  <img src="app/src/main/assets/logo/logo_square.jpg" alt="FodmapBulk Logo" width="110" />
+</p>
+
+Offline-first Android app for **FODMAP-aware athletic lean bulking**, **biometrics/IBS tracking**, and **wrist-safe GZCLP progression**. Built for HMS devices (e.g. Huawei Nova 11i) with **zero Google Play Services / Firebase dependencies**.
+
+---
+
+## Install & Auto-Update with Obtainium
+
+[![Get it on Obtainium](https://img.shields.io/badge/Obtainium-Install%20%2F%20Track%20Releases-purple?style=for-the-badge)](https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/Yushi5058/FodmapBulk)
+
+1. Tap the **Obtainium** badge above (or open Obtainium → **Add App** → paste `https://github.com/Yushi5058/FodmapBulk` or import [`obtainium.json`](obtainium.json)).
+2. Releases are automatically built and published via [`.github/workflows/release.yml`](.github/workflows/release.yml) whenever a `v*` tag is pushed.
+3. Mirror repository on Codeberg: `https://codeberg.org/yushi_61/FodmapBulk`.
+
+---
 
 ## Motivation
 
-The creator has IBS. FodmapBulk was built to plan low-FODMAP meals effortlessly, without the constant mental effort of checking ingredients and portions by hand. It combines a Monash-style database, MyFitnessPal-style logging, and MacroFactor-style adaptive tracking in one local-first app.
+The creator has IBS. FodmapBulk was built to plan low-FODMAP meals effortlessly, without the constant mental effort of checking ingredients and portions by hand. It combines a Monash-style Phase 1 database, Open Food Facts lookup, MacroFactor-style adaptive tracking, and a wrist-safe GZCLP workout logger in one local-first app.
 
 ## Features
 
-1. **Database — Barcode Scanner & Smart OCR**
-   - In-process ZXing barcode scanning with orientation awareness; no GMS.
-   - Offline Moroccan/imported product catalog (Croquants anis, Ebly, Couscous Dari, Raibi Jamila, Zit Zitoun, etc.).
-   - Label OCR trigger detection and nutrition-table extraction; unknown products can be created locally.
-2. **Database — 140+ Food Directory & Precision Scale**
-   - Monash-style traffic-light limits (Green / Amber / Red) with safe gram cutoffs.
-   - Category and risk filters; 0–1000g portion slider with live macros and stacking load.
-   - One-tap logging to Plan, Kitchen shopping, or Pantry.
-3. **Plan & Progress — Macro / Calorie Tracking**
-   - Calories vs target gauge, protein/carbs/fat bars, and daily FODMAP stacking meter.
-   - Weight and nutrition charts backed by Room `weight_entries`; Progress owns the full weight history.
-4. **Plan — Pantry-Driven Day Planner**
-   - Builds meals strictly from pantry inventory; no ghost ingredients.
-   - TDEE-based distribution across 3–6 meals, plus meal-spacing and digestion habit tracking.
-5. **Profile — Read-Only by Default**
-   - Your Profile shows BMR, TDEE, target calories, and macro split without accidental edits.
-   - Tap **Edit** to change metrics, goal, theme, currency, units, and alerts; **Save** persists, **Cancel** reverts.
-   - Compact weight quick entry; full history and charts stay in Progress.
-6. **Coach — Local Assistant & Task Automation**
-   - 100% offline low-FODMAP knowledge base and clinical guardrails.
-   - On-device actions: generate Plan meals from Pantry, populate Kitchen shopping, add pantry items.
-   - Optional AI coach: free Ollama/gpt-oss by default, xAI/custom optional; offline fallback always.
-7. **Kitchen — Shopping & Pantry**
-   - Shopping checklist with estimated MAD prices and traffic-light FODMAP tags.
-   - Checking an item moves it into your Pantry.
-8. **Budget** — Daily/weekly/monthly spending in MAD with category tags.
-9. **UI — Dark by Default**
-   - Minimal radiant palette: teal primary, neutral gray secondary/outline, dark surfaces.
-   - Smaller navigation icons for six destinations: Coach, Plan, Kitchen, Database, Progress, Profile.
-   - Brand assets in `app/src/main/assets/logo/` (`logo_square.jpg`, `banner.jpg`, `app_icon.jpg`); launcher icon is wired for API 24+.
-   - Weight/progress charts and day/week/month summaries on Progress.
+1. **Daily Nutrition Ledger & Monash Phase 1 FODMAP Guardrails**
+   - Default lean-bulk targets: `2,850 kcal/day` and `>= 140 g/day` protein (progress bar turns green once `>= 140 g`).
+   - Timestamped meal slots (`Breakfast`, `Mid-Day`, `Lunch`, `Pre-Gym`, `Dinner`, `Snacks`), **Copy Previous Day**, and **Save as Reusable Meal**.
+   - Real-time **Monash Phase 1 Cap Guardrails** for Oats (`<= 30 g/day`), Nutberry Peanut Butter (`<= 32 g/day`), Firm Yellow-Green Banana (`<= 100 g/serving`), Whole Eggs (`<= 4/day`), and Canned Fish (`<= 1 can/day`).
+   - Food status tagging (`Phase 1 Green`, `Capped Green`, `Lactose Challenge`, `High-FODMAP / Avoid`) with warnings on wheat, garlic, onion, dates, Gullón biscuits, Bimo Ben Laban, and unverified cream/BBQ sauces.
+   - **Perly Lactose Step-Up Challenge Mode** (`Day 1: 80g`, `Day 2: 160g`, `Day 3: 240–250g`) with a **24-hour symptom readout timer** and automatic **Reset / Postpone Test** warning on high-FODMAP exposure.
+2. **Open Food Facts API + Calibrated Moroccan Staples**
+   - Live Open Food Facts barcode lookup (`api/v2/product/{barcode}.json`) and product search (`cgi/search.pl`) with `User-Agent: FodmapBulk/1.0`.
+   - One-click **Save to Local Custom Foods** and direct **Edit / Contribute on Open Food Facts** links.
+   - Pre-seeded offline catalog: Nutberry Peanut Butter (`8906068764903`), Chergui Sport Protein Yogurt (`450g`), Pan-Cooking EVOO (`5.5g`), Gezzar Grilled Kefta Nature (`260g`), Plain Rolled Oats, White/Basmati Rice, Whole Egg, Perly (`100g`), Croquants anis, Café VIP grains, Ebly, and Zit Zitoun.
+   - In-process ZXing barcode scanning and multi-language OCR label scanning (EN/FR/DE/ES); zero GMS.
+3. **Biometrics, IBS Symptom & Joint Pain Tracker**
+   - Morning Scale Weight (`kg`) with 7-day rolling average (seeded baseline: `72.8 kg`).
+   - IBS Gut Flare-Up Score (`0–10`), Left Wrist TFCC / Rotational Pain (`0–10`), Shin Soreness (`0–10`), Sleep Duration / Bedtime & Wake Time, and medication/trigger notes (Kalmacol/Calmagas).
+4. **GZCLP Workout Logger (Wrist-Safe)**
+   - Tiered `T1` / `T2` / `T3` session logging with `kg`/`lbs` auto-conversion, total tonnage math, built-in rest timer, and auto-progression rules (`5x3+ -> 6x2+ -> 10x1+`, `3x10 -> 3x8 -> 3x6`, `T3 >= 25 AMRAP`).
+   - Active **Joint Safety Guardrail Banner** when Left Wrist Pain `> 0`.
+   - Pre-seeded **Deadlift / OHP Day** and **Squat / Bench Day** wrist-safe templates.
+5. **AI Coach, Kitchen & Budget**
+   - Local-first low-FODMAP coach with agentic meal logging and plan balancing, plus Kitchen shopping-to-pantry flow and MAD budget tracking.
+6. **Data Portability**
+   - One-click **Export JSON**, **Export CSV**, and **Import JSON Backup** in Profile & Settings.
 
 ## Compatibility & Local-First Guarantees
 
 - Strictly **0** `com.google.android.gms` or Firebase dependencies.
-- Room v5: adds `weight_entries`, drops retired `grocery_notes`; data and OCR stay on-device.
-- Optional Open Food Facts queries fall back to the local catalog when offline.
-
-## Docs
-
-- `docs/OVERVIEW.md` — what the app does.
-- `docs/STRUCTURE.md` — file layout.
-- `docs/MOTIVATION.md` — why it exists.
-- `docs/ARCHITECTURE.md`, `docs/API_AND_DATA.md`, `docs/FODMAP_RULES.md`, `docs/ASSISTANT_SPEC.md` — implementation detail.
-- `docs/GROK_AI.md` — Ollama, xAI, and custom provider setup; guardrails and privacy.
-- `docs/LOCAL_AI_LAN.md` — bind Ollama to LAN and connect phone/emulator.
+- Room v6 (`fodmap_bulk.db`) with non-destructive migrations (`4->5->6`).
+- VS Code / Antigravity Java Language Server pinned to JDK 17 in [`.vscode/settings.json`](.vscode/settings.json) for Gradle 8.9 compatibility.
 
 ## Building & Testing
 

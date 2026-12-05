@@ -1,5 +1,7 @@
 package com.fodmapbulk.app.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +21,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -30,14 +33,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fodmapbulk.app.FodmapBulkApp
+import com.fodmapbulk.app.data.repository.DataPortabilityManager
 import com.fodmapbulk.app.ui.theme.FodmapGreen
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -498,6 +506,92 @@ fun SettingsScreen(
                             onCheckedChange = { notificationsEnabled = it },
                             enabled = isEditing
                         )
+                    }
+                }
+            }
+        }
+
+        // Data Portability (JSON & CSV Export / Import)
+        item {
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+            var portabilityStatus by remember { mutableStateOf<String?>(null) }
+
+            val exportJsonLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri != null) {
+                    scope.launch {
+                        val json = DataPortabilityManager.exportToJson(FodmapBulkApp.container.database)
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+                        portabilityStatus = "✓ Exported full JSON backup!"
+                    }
+                }
+            }
+
+            val exportCsvLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("text/csv")
+            ) { uri ->
+                if (uri != null) {
+                    scope.launch {
+                        val csv = DataPortabilityManager.exportToCsv(FodmapBulkApp.container.database)
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray()) }
+                        portabilityStatus = "✓ Exported CSV report!"
+                    }
+                }
+            }
+
+            val importJsonLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    scope.launch {
+                        val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        if (!text.isNullOrBlank()) {
+                            val imported = DataPortabilityManager.importFromJson(FodmapBulkApp.container.database, text)
+                            portabilityStatus = "✓ Imported $imported records from JSON!"
+                        }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Data Portability (JSON & CSV)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Export or restore all meal logs, custom Moroccan foods, biometrics/IBS logs, and GZCLP workout history.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { exportJsonLauncher.launch("fodmapbulk_backup.json") },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Export JSON", fontSize = 11.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { exportCsvLauncher.launch("fodmapbulk_export.csv") },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Export CSV", fontSize = 11.sp)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { importJsonLauncher.launch(arrayOf("application/json", "*/*")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Import JSON Backup", fontSize = 12.sp)
+                    }
+                    portabilityStatus?.let { st ->
+                        Text(st, color = FodmapGreen, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
