@@ -44,15 +44,8 @@ data class DayPlanUiState(
     val editingCustomFood: LocalProductEntity? = null,
     val quickLogProduct: LocalProductEntity? = null,
     val editingMeal: DayPlanMealEntity? = null,
-    val isMealReminderActive: Boolean = true,
     val activeCycleDay: Int = 1, // 1, 2, or 3 of 3-Day Cycle
-    val planGenerationMessage: String? = null,
-    // Habits
-    val habitWater: Boolean = false,
-    val habitMealSpacing: Boolean = false,
-    val habitDigestionWalk: Boolean = false,
-    val habitGingerTea: Boolean = false,
-    val habitEnzymes: Boolean = false
+    val planGenerationMessage: String? = null
 )
 
 class DayPlanViewModel(
@@ -121,16 +114,6 @@ class DayPlanViewModel(
             )
             mealPlanRepository.insertMeal(updated)
             _uiState.update { it.copy(editingMeal = null) }
-        }
-    }
-
-    fun toggleMealReminder() {
-        _uiState.update {
-            val next = !it.isMealReminderActive
-            it.copy(
-                isMealReminderActive = next,
-                planGenerationMessage = if (next) "⏰ 4-Hour Meal Reminders Active (08:00, 12:00, 16:00, 20:00) for 3-Day Cycle" else "Reminders disabled"
-            )
         }
     }
 
@@ -212,19 +195,6 @@ class DayPlanViewModel(
                     quickLogProduct = null,
                     planGenerationMessage = "✓ Logged ${grams.toInt()} g of ${product.productName} to ${slot.label}."
                 )
-            }
-        }
-    }
-
-    fun toggleHabit(habitKey: String) {
-        _uiState.update {
-            when (habitKey) {
-                "water" -> it.copy(habitWater = !it.habitWater)
-                "spacing" -> it.copy(habitMealSpacing = !it.habitMealSpacing)
-                "walk" -> it.copy(habitDigestionWalk = !it.habitDigestionWalk)
-                "ginger" -> it.copy(habitGingerTea = !it.habitGingerTea)
-                "enzymes" -> it.copy(habitEnzymes = !it.habitEnzymes)
-                else -> it
             }
         }
     }

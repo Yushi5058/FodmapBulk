@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Kitchen
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.ContentCopy
@@ -183,9 +182,7 @@ fun DayPlanScreen(
                 meals = meals,
                 fridgeCount = fridgeItems.size,
                 statusMessage = state.planGenerationMessage,
-                isMealReminderActive = state.isMealReminderActive,
                 activeCycleDay = state.activeCycleDay,
-                onToggleMealReminder = viewModel::toggleMealReminder,
                 onSelectCycleDay = viewModel::selectCycleDay,
                 onGenerateFromFridge = viewModel::generatePlanFromFridge,
                 onCopyPreviousDay = viewModel::copyPreviousDay,
@@ -289,9 +286,7 @@ private fun TrackerAndMealsContent(
     meals: List<DayPlanMealEntity>,
     fridgeCount: Int,
     statusMessage: String?,
-    isMealReminderActive: Boolean,
     activeCycleDay: Int,
-    onToggleMealReminder: () -> Unit,
     onSelectCycleDay: (Int) -> Unit,
     onGenerateFromFridge: () -> Unit,
     onCopyPreviousDay: () -> Unit,
@@ -338,47 +333,6 @@ private fun TrackerAndMealsContent(
             }
         }
 
-        // 4-Hour Reminder Card
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(
-                            if (isMealReminderActive) Icons.Default.NotificationsActive else Icons.Default.Notifications,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = "4-Hour Meal Reminders",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Alerts every 4 hrs (08:00, 12:00, 16:00, 20:00) for 3-day plan",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = isMealReminderActive,
-                        onCheckedChange = { onToggleMealReminder() }
-                    )
-                }
-            }
-        }
         // Macro & Calorie Summary Card (MacroFactor / Cronometer Inspired)
         item {
             Card(
@@ -1460,114 +1414,6 @@ private fun FridgeSetupContent(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HabitsContent(
-    state: DayPlanUiState,
-    onToggleHabit: (String) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            Text(
-                text = "Gut & Bulking Daily Habits",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Key scientific IBS habits to maximize mass without bloating or motility disturbances.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        item {
-            HabitCheckItem(
-                title = "3 to 4-Hour Meal Spacing",
-                subtitle = "Allows Migrating Motor Complex (MMC) waves to clear small intestine",
-                checked = state.habitMealSpacing,
-                onToggle = { onToggleHabit("spacing") }
-            )
-        }
-
-        item {
-            HabitCheckItem(
-                title = "Hydration: 3.5+ Liters of Water",
-                subtitle = "Drink between meals, not in large volumes during meals",
-                checked = state.habitWater,
-                onToggle = { onToggleHabit("water") }
-            )
-        }
-
-        item {
-            HabitCheckItem(
-                title = "15-Min Post-Meal Digestion Walk",
-                subtitle = "Speeds gastric transit and dampens post-prandial blood sugar spikes",
-                checked = state.habitDigestionWalk,
-                onToggle = { onToggleHabit("walk") }
-            )
-        }
-
-        item {
-            HabitCheckItem(
-                title = "Ginger Tea (Sknjbir)",
-                subtitle = "Natural prokinetic that stimulates stomach emptying",
-                checked = state.habitGingerTea,
-                onToggle = { onToggleHabit("ginger") }
-            )
-        }
-
-        item {
-            HabitCheckItem(
-                title = "Digestive Enzymes / Lactase (if needed)",
-                subtitle = "Take with first bite of any amber or mixed food",
-                checked = state.habitEnzymes,
-                onToggle = { onToggleHabit("enzymes") }
-            )
-        }
-    }
-}
-
-@Composable
-private fun HabitCheckItem(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onToggle: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp)),
-        colors = CardDefaults.cardColors(
-            containerColor = if (checked) FodmapGreen.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onToggle) {
-                Icon(
-                    imageVector = if (checked) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                    contentDescription = null,
-                    tint = if (checked) FodmapGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                Text(text = title, fontWeight = FontWeight.Bold)
-                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
