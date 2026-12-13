@@ -191,9 +191,13 @@ private fun FodmapBulkAppContent() {
             composable(Screen.Grocery.route) { GroceryScreen() }
             composable(Screen.Lookup.route) { LookupScreen() }
             composable(Screen.Progress.route) { ProgressScreen() }
-            composable(Screen.Workout.route) { WorkoutScreen() }
+            composable(Screen.Workout.route) {
+                WorkoutScreen(onBack = { navController.popBackStack() })
+            }
             composable(Screen.Settings.route) { SettingsScreen() }
-            composable(Screen.Budget.route) { BudgetScreen() }
+            composable(Screen.Budget.route) {
+                BudgetScreen(onBack = { navController.popBackStack() })
+            }
             composable(Screen.Hub.route) { HubScreen() }
         }
     }
