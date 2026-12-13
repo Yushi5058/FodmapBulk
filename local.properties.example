@@ -14,3 +14,14 @@ ai.api.key=
 # ai.model=grok-4.7
 # ai.base.url=https://api.x.ai/v1/
 # ai.api.key=YOUR_XAI_KEY
+
+# Optional AI vision fallback for label / ingredient-list photos.
+# Any OpenAI-compatible vision endpoint works (Ollama with llava or qwen2.5vl,
+# LM Studio, Open WebUI, or a cloud provider). Leave blank to disable: the
+# scanner then relies on on-device OCR only.
+# Environment variables VISION_BASE_URL / VISION_MODEL / VISION_API_KEY take
+# precedence over these properties. Never commit a real key.
+# vision.base.url=http://192.168.1.20:11434/v1/
+# vision.model=qwen2.5vl:7b
+# vision.api.key=
+# vision.enabled=true

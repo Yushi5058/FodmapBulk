@@ -64,6 +64,37 @@ android {
             "AI_ENABLED",
             (project.findProperty("ai.enabled")?.toString()?.toBoolean() ?: false).toString()
         )
+
+        // Vision label/ingredient scanning. Configure through environment variables
+        // (preferred) or gitignored local.properties properties. Never commit keys.
+        fun visionValue(env: String, property: String, fallback: String = ""): String =
+            System.getenv(env)?.takeIf { it.isNotBlank() }
+                ?: project.findProperty(property)?.toString()?.takeIf { it.isNotBlank() }
+                ?: fallback
+
+        buildConfigField(
+            "String",
+            "VISION_BASE_URL",
+            quote(visionValue("VISION_BASE_URL", "vision.base.url"))
+        )
+        buildConfigField(
+            "String",
+            "VISION_MODEL",
+            quote(visionValue("VISION_MODEL", "vision.model"))
+        )
+        buildConfigField(
+            "String",
+            "VISION_API_KEY",
+            quote(visionValue("VISION_API_KEY", "vision.api.key"))
+        )
+        buildConfigField(
+            "Boolean",
+            "VISION_ENABLED",
+            visionValue("VISION_ENABLED", "vision.enabled")
+                .ifBlank { if (visionValue("VISION_BASE_URL", "vision.base.url").isNotBlank()) "true" else "false" }
+                .toBoolean()
+                .toString()
+        )
     }
 
     buildTypes {

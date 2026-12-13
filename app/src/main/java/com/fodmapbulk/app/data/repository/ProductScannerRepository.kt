@@ -204,7 +204,11 @@ class ProductScannerRepository(
         proteinPer100g: Float = 0f,
         carbsPer100g: Float = 0f,
         fatPer100g: Float = 0f,
-        notes: String? = null
+        notes: String? = null,
+        servingGrams: Float? = null,
+        servingLabel: String? = null,
+        source: String = "OCR",
+        isEstimated: Boolean = false
     ): AnalysisResult {
         val analysis = engine.analyzePackaged(ingredients, name)
         val finalRisk = if (risk != FodmapRisk.GREEN && analysis.risk == FodmapRisk.GREEN) risk else analysis.risk
@@ -223,7 +227,10 @@ class ProductScannerRepository(
             fatPer100g = fatPer100g,
             notes = notes?.trim()?.ifBlank { null } ?: analysis.clinicalNotes,
             isCustom = true,
-            source = "OCR",
+            servingGrams = servingGrams?.takeIf { it > 0f },
+            servingLabel = servingLabel?.trim()?.ifBlank { null },
+            source = source,
+            isEstimated = isEstimated,
             updatedAt = System.currentTimeMillis()
         )
         localProductDao.insertOrUpdate(entity)

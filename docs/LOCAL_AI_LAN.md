@@ -192,3 +192,42 @@ Then stop Ollama (`Ctrl+C`) or turn off Wi-Fi and ask again. The offline coach a
 - `AiSafetyGuard` filters prompts before the network call and replies after it. Only the app writes Room actions.
 - Prefer firewall rules scoped to the phone IP/subnet over `0.0.0.0/0`.
 - Turn the app toggle off when not testing. The offline coach needs no network at all.
+
+## Vision fallback (label and ingredient photos)
+
+The scanner's **AI Vision Fallback** card photographs a nutrition label or an ingredient list and asks a vision model to read it. Text prompts go to the same machine as the coach; only the photo (downscaled JPEG) is sent.
+
+1. Pull a vision-capable model. `gpt-oss:20b` is text-only, so use a vision tag:
+
+   ```bash
+   ollama pull qwen2.5vl:7b
+   # or
+   ollama pull llava:7b
+   ```
+
+2. Point the app at it. Environment variables win over `local.properties`:
+
+   ```bash
+   export VISION_BASE_URL=http://192.168.1.20:11434/v1/
+   export VISION_MODEL=qwen2.5vl:7b
+   # export VISION_API_KEY=...   # only for cloud providers
+   ```
+
+   Or add to gitignored `local.properties` (see `local.properties.example`):
+
+   ```properties
+   vision.base.url=http://192.168.1.20:11434/v1/
+   vision.model=qwen2.5vl:7b
+   ```
+
+   Rebuild after changing values (`BuildConfig` is generated at build time).
+
+3. In the app: **Database → Smart Camera OCR → AI Vision Fallback**. Tap **Label Photo** or **Ingredients Photo**, pick a picture, confirm or correct the parsed values, then save.
+
+Behaviour:
+
+- Leaving `VISION_BASE_URL`/`VISION_MODEL` unset disables the card's buttons and keeps on-device OCR as the only path.
+- AI results are always stored with `isEstimated = true` and source `AI_VISION_LABEL` / `AI_VISION_INGREDIENTS`; they never overwrite Open Food Facts data or a manually verified food.
+- The confirmation dialog is mandatory. Nothing saves until you press **Save as Estimated**.
+- Ingredient scans merge local FODMAP trigger detection with the model's suggestions, and you choose the final Green/Amber/Red verdict.
+- If the request fails, the error is shown inline and the scanner still works offline via OCR.

@@ -4,10 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fodmapbulk.app.data.local.LocalProductEntity
+import com.fodmapbulk.app.data.remote.VisionAiClient
+import com.fodmapbulk.app.data.remote.VisionConfig
+import com.fodmapbulk.app.data.remote.VisionIngredientResult
+import com.fodmapbulk.app.data.remote.VisionLabelResult
 import com.fodmapbulk.app.data.repository.OFFSearchItem
 import com.fodmapbulk.app.data.repository.IncompleteNutritionException
 import com.fodmapbulk.app.data.repository.ProductNotFoundException
 import com.fodmapbulk.app.data.repository.ProductScannerRepository
+import com.fodmapbulk.app.domain.engine.FodmapRuleEngine
 import com.fodmapbulk.app.domain.engine.IngredientOcrParser
 import com.fodmapbulk.app.domain.engine.NutritionTableOcrParser
 import com.fodmapbulk.app.domain.model.AnalysisResult
@@ -45,11 +50,34 @@ data class ScannerUiState(
     // Live Open Food Facts Search
     val offSearchQuery: String = "",
     val offSearchResults: List<OFFSearchItem> = emptyList(),
-    val isSearchingOff: Boolean = false
+    val isSearchingOff: Boolean = false,
+    // Vision AI fallback
+    val visionConfigured: Boolean = false,
+    val isVisionLoading: Boolean = false,
+    val visionLabelResult: VisionLabelResult? = null,
+    val visionIngredientResult: IngredientVisionUi? = null,
+    val visionError: String? = null
 )
 
-class ScannerViewModel(private val repository: ProductScannerRepository) : ViewModel() {
-    private val _uiState = MutableStateFlow(ScannerUiState())
+data class IngredientVisionUi(
+    val ingredientsText: String,
+    val triggers: List<String>,
+    val risk: FodmapRisk,
+    val caloriesPer100g: Float?,
+    val proteinPer100g: Float?,
+    val carbsPer100g: Float?,
+    val fatPer100g: Float?,
+    val confidence: String,
+    val productName: String?
+)
+
+class ScannerViewModel(
+    private val repository: ProductScannerRepository,
+    private val visionClient: VisionAiClient = VisionAiClient()
+) : ViewModel() {
+    private val _uiState = MutableStateFlow(
+        ScannerUiState(visionConfigured = VisionConfig.fromBuildConfig().isUsable)
+    )
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
 
     private val labelOcrAnalyzer = LabelOcrAnalyzer { analysis ->
@@ -291,6 +319,139 @@ class ScannerViewModel(private val repository: ProductScannerRepository) : ViewM
                 }
             }
         }
+    }
+
+    fun analyzeVisionLabel(imageJpeg: ByteArray) {
+        _uiState.update { it.copy(isVisionLoading = true, visionError = null, visionLabelResult = null) }
+        viewModelScope.launch {
+            visionClient.analyzeLabel(imageJpeg).fold(
+                onSuccess = { result ->
+                    _uiState.update { it.copy(isVisionLoading = false, visionLabelResult = result) }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(isVisionLoading = false, visionError = error.message ?: "AI label scan failed")
+                    }
+                }
+            )
+        }
+    }
+
+    fun analyzeVisionIngredients(imageJpeg: ByteArray) {
+        _uiState.update { it.copy(isVisionLoading = true, visionError = null, visionIngredientResult = null) }
+        viewModelScope.launch {
+            visionClient.analyzeIngredients(imageJpeg).fold(
+                onSuccess = { result ->
+                    val local = FodmapRuleEngine.analyzePackaged(result.ingredientsText, result.productName)
+                    val mergedTriggers = (local.flaggedTriggers + result.aiTriggerWords)
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    _uiState.update {
+                        it.copy(
+                            isVisionLoading = false,
+                            visionIngredientResult = IngredientVisionUi(
+                                ingredientsText = result.ingredientsText,
+                                triggers = mergedTriggers,
+                                risk = local.risk,
+                                caloriesPer100g = result.macros?.calories,
+                                proteinPer100g = result.macros?.protein,
+                                carbsPer100g = result.macros?.carbs,
+                                fatPer100g = result.macros?.fat,
+                                confidence = result.confidence,
+                                productName = result.productName
+                            )
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(isVisionLoading = false, visionError = error.message ?: "AI ingredient scan failed")
+                    }
+                }
+            )
+        }
+    }
+
+    fun dismissVisionLabelResult() {
+        _uiState.update { it.copy(visionLabelResult = null) }
+    }
+
+    fun dismissVisionIngredientResult() {
+        _uiState.update { it.copy(visionIngredientResult = null) }
+    }
+
+    fun saveVisionLabel(
+        name: String,
+        brand: String?,
+        calories: Float,
+        protein: Float,
+        carbs: Float,
+        fat: Float
+    ) {
+        viewModelScope.launch {
+            val finalName = name.ifBlank { "AI Label Scan" }
+            val barcode = "ai_label_${System.currentTimeMillis() % 10000000}"
+            repository.saveCustomProduct(
+                barcode = barcode,
+                name = finalName,
+                brand = brand?.ifBlank { "AI Vision" },
+                ingredients = null,
+                risk = FodmapRisk.GREEN,
+                caloriesPer100g = calories,
+                proteinPer100g = protein,
+                carbsPer100g = carbs,
+                fatPer100g = fat,
+                notes = "AI-estimated from a nutrition-label photo. Verify before relying on it.",
+                source = "AI_VISION_LABEL",
+                isEstimated = true
+            )
+            _uiState.update {
+                it.copy(
+                    visionLabelResult = null,
+                    notificationMessage = "✓ Saved '$finalName' as Estimated. Review it in custom foods."
+                )
+            }
+        }
+    }
+
+    fun saveVisionIngredients(
+        name: String,
+        ingredients: String,
+        risk: FodmapRisk,
+        calories: Float,
+        protein: Float,
+        carbs: Float,
+        fat: Float
+    ) {
+        viewModelScope.launch {
+            val finalName = name.ifBlank { "AI Ingredient Scan" }
+            val barcode = "ai_ing_${System.currentTimeMillis() % 10000000}"
+            repository.saveCustomProduct(
+                barcode = barcode,
+                name = finalName,
+                brand = "AI Vision",
+                ingredients = ingredients,
+                risk = risk,
+                caloriesPer100g = calories,
+                proteinPer100g = protein,
+                carbsPer100g = carbs,
+                fatPer100g = fat,
+                notes = "AI-estimated from an ingredient-list photo. Confirm label macros when possible.",
+                source = "AI_VISION_INGREDIENTS",
+                isEstimated = true
+            )
+            _uiState.update {
+                it.copy(
+                    visionIngredientResult = null,
+                    notificationMessage = "✓ Saved '$finalName' as Estimated. Review it in custom foods."
+                )
+            }
+        }
+    }
+
+    fun clearVisionError() {
+        _uiState.update { it.copy(visionError = null) }
     }
 
     class Factory(private val repository: ProductScannerRepository) : ViewModelProvider.Factory {
