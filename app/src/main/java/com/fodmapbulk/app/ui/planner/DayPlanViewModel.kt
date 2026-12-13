@@ -9,11 +9,14 @@ import com.fodmapbulk.app.data.local.ChallengeStateEntity
 import com.fodmapbulk.app.data.local.DayPlanDao
 import com.fodmapbulk.app.data.local.DayPlanMealEntity
 import com.fodmapbulk.app.data.local.FridgeItemEntity
+import com.fodmapbulk.app.data.local.LocalProductEntity
 import com.fodmapbulk.app.data.local.SavedMealDao
 import com.fodmapbulk.app.data.local.SavedMealEntity
 import com.fodmapbulk.app.data.local.UserSettingsDao
 import com.fodmapbulk.app.data.local.UserSettingsEntity
 import com.fodmapbulk.app.data.repository.MealPlanRepository
+import com.fodmapbulk.app.data.repository.NutritionRepository
+import com.fodmapbulk.app.domain.engine.DiarySlot
 import com.fodmapbulk.app.domain.engine.FodmapCapGuardrailEngine
 import com.fodmapbulk.app.domain.engine.FodmapClassifier
 import com.fodmapbulk.app.domain.engine.GuardrailSummary
@@ -37,6 +40,9 @@ data class DayPlanUiState(
     val selectedDate: String = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()),
     val showAddMealDialog: Boolean = false,
     val showAddFridgeDialog: Boolean = false,
+    val showCustomFoodDialog: Boolean = false,
+    val editingCustomFood: LocalProductEntity? = null,
+    val quickLogProduct: LocalProductEntity? = null,
     val editingMeal: DayPlanMealEntity? = null,
     val isMealReminderActive: Boolean = true,
     val activeCycleDay: Int = 1, // 1, 2, or 3 of 3-Day Cycle
@@ -54,7 +60,8 @@ class DayPlanViewModel(
     private val settingsDao: UserSettingsDao,
     private val mealPlanRepository: MealPlanRepository = FodmapBulkApp.container.mealPlanRepository,
     private val savedMealDao: SavedMealDao = FodmapBulkApp.container.savedMealDao,
-    private val challengeStateDao: ChallengeStateDao = FodmapBulkApp.container.challengeStateDao
+    private val challengeStateDao: ChallengeStateDao = FodmapBulkApp.container.challengeStateDao,
+    private val nutritionRepository: NutritionRepository = FodmapBulkApp.container.nutritionRepository
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(DayPlanUiState())
     val uiState: StateFlow<DayPlanUiState> = _uiState.asStateFlow()
@@ -73,6 +80,12 @@ class DayPlanViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val savedMeals: StateFlow<List<SavedMealEntity>> = savedMealDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val favoriteProducts: StateFlow<List<LocalProductEntity>> = nutritionRepository.favoriteProducts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentProducts: StateFlow<List<LocalProductEntity>> = nutritionRepository.recentProducts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val challengeState: StateFlow<ChallengeStateEntity> = challengeStateDao.observeState()
@@ -133,6 +146,75 @@ class DayPlanViewModel(
 
     fun openAddFridgeDialog() = _uiState.update { it.copy(showAddFridgeDialog = true) }
     fun closeAddFridgeDialog() = _uiState.update { it.copy(showAddFridgeDialog = false) }
+
+    fun openCustomFoodDialog(product: LocalProductEntity? = null) =
+        _uiState.update { it.copy(showCustomFoodDialog = true, editingCustomFood = product) }
+
+    fun closeCustomFoodDialog() =
+        _uiState.update { it.copy(showCustomFoodDialog = false, editingCustomFood = null) }
+
+    fun openQuickLogDialog(product: LocalProductEntity) =
+        _uiState.update { it.copy(quickLogProduct = product) }
+
+    fun closeQuickLogDialog() = _uiState.update { it.copy(quickLogProduct = null) }
+
+    fun saveCustomFood(
+        name: String,
+        brand: String?,
+        calories: Float,
+        protein: Float,
+        carbs: Float,
+        fat: Float,
+        servingGrams: Float?,
+        servingLabel: String?,
+        editing: LocalProductEntity?
+    ) {
+        viewModelScope.launch {
+            nutritionRepository.saveCustomFood(
+                name = name,
+                brand = brand,
+                caloriesPer100g = calories,
+                proteinPer100g = protein,
+                carbsPer100g = carbs,
+                fatPer100g = fat,
+                servingGrams = servingGrams,
+                servingLabel = servingLabel,
+                barcode = editing?.barcode,
+                source = editing?.source ?: "CUSTOM",
+                isEstimated = editing?.isEstimated ?: false
+            )
+            _uiState.update {
+                it.copy(
+                    showCustomFoodDialog = false,
+                    editingCustomFood = null,
+                    planGenerationMessage = "✓ Saved '${name.trim()}' to custom foods."
+                )
+            }
+        }
+    }
+
+    fun deleteCustomFood(product: LocalProductEntity) {
+        viewModelScope.launch {
+            nutritionRepository.deleteCustomFood(product)
+            _uiState.update { it.copy(planGenerationMessage = "Deleted '${product.productName}'.") }
+        }
+    }
+
+    fun toggleFavorite(product: LocalProductEntity) {
+        viewModelScope.launch { nutritionRepository.toggleFavorite(product) }
+    }
+
+    fun logProduct(product: LocalProductEntity, grams: Float, slot: DiarySlot) {
+        viewModelScope.launch {
+            nutritionRepository.logProduct(product, grams, slot, _uiState.value.selectedDate)
+            _uiState.update {
+                it.copy(
+                    quickLogProduct = null,
+                    planGenerationMessage = "✓ Logged ${grams.toInt()} g of ${product.productName} to ${slot.label}."
+                )
+            }
+        }
+    }
 
     fun toggleHabit(habitKey: String) {
         _uiState.update {
@@ -202,7 +284,7 @@ class DayPlanViewModel(
             val statusTag = FodmapClassifier.classifyStatusTag(foodName)
             val newMeal = DayPlanMealEntity(
                 date = _uiState.value.selectedDate,
-                mealType = mealType,
+                mealType = DiarySlot.normalize(mealType),
                 foodName = foodName.trim(),
                 grams = grams,
                 calories = calories,
@@ -445,7 +527,7 @@ class DayPlanViewModel(
                         mealPlanRepository.insertMeal(
                             DayPlanMealEntity(
                                 date = date,
-                                mealType = mealType,
+                                mealType = DiarySlot.normalize(mealType),
                                 foodName = mealDescription.trim(),
                                 grams = 250,
                                 calories = calsPerMeal,
@@ -478,7 +560,7 @@ class DayPlanViewModel(
                         mealPlanRepository.insertMeal(
                             DayPlanMealEntity(
                                 date = date,
-                                mealType = mealType,
+                                mealType = DiarySlot.normalize(mealType),
                                 foodName = mealDescription.trim(),
                                 grams = 380,
                                 calories = calsPerMeal,
@@ -507,7 +589,7 @@ class DayPlanViewModel(
                         mealPlanRepository.insertMeal(
                             DayPlanMealEntity(
                                 date = date,
-                                mealType = mealType,
+                                mealType = DiarySlot.normalize(mealType),
                                 foodName = snackName,
                                 grams = 150,
                                 calories = calsPerMeal,
@@ -540,12 +622,13 @@ class DayPlanViewModel(
         private val settingsDao: UserSettingsDao = FodmapBulkApp.container.database.userSettingsDao(),
         private val mealPlanRepository: MealPlanRepository = FodmapBulkApp.container.mealPlanRepository,
         private val savedMealDao: SavedMealDao = FodmapBulkApp.container.savedMealDao,
-        private val challengeStateDao: ChallengeStateDao = FodmapBulkApp.container.challengeStateDao
+        private val challengeStateDao: ChallengeStateDao = FodmapBulkApp.container.challengeStateDao,
+        private val nutritionRepository: NutritionRepository = FodmapBulkApp.container.nutritionRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(DayPlanViewModel::class.java)) {
-                return DayPlanViewModel(dao, settingsDao, mealPlanRepository, savedMealDao, challengeStateDao) as T
+                return DayPlanViewModel(dao, settingsDao, mealPlanRepository, savedMealDao, challengeStateDao, nutritionRepository) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

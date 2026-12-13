@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -72,12 +75,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fodmapbulk.app.FodmapBulkApp
 import com.fodmapbulk.app.data.local.DayPlanMealEntity
 import com.fodmapbulk.app.data.local.FridgeItemEntity
+import com.fodmapbulk.app.data.local.LocalProductEntity
+import com.fodmapbulk.app.domain.engine.DiarySlot
+import com.fodmapbulk.app.domain.engine.NutritionMath
 import com.fodmapbulk.app.domain.model.FodmapRisk
 import com.fodmapbulk.app.ui.theme.FodmapAmber
 import com.fodmapbulk.app.ui.theme.FodmapGreen
@@ -100,6 +107,8 @@ fun DayPlanScreen(
     val savedMeals by viewModel.savedMeals.collectAsState()
     val challengeState by viewModel.challengeState.collectAsState()
     val guardrailSummary by viewModel.guardrailSummary.collectAsState()
+    val favoriteProducts by viewModel.favoriteProducts.collectAsState()
+    val recentProducts by viewModel.recentProducts.collectAsState()
 
     // Aggregate daily consumed macros
     val totalCalories = meals.sumOf { it.calories.toDouble() }.toFloat()
@@ -150,17 +159,12 @@ fun DayPlanScreen(
             Tab(
                 selected = state.selectedTab == 0,
                 onClick = { viewModel.selectTab(0) },
-                text = { Text("Tracker & Meals", fontSize = 12.sp) }
+                text = { Text("Diary", fontSize = 12.sp) }
             )
             Tab(
                 selected = state.selectedTab == 1,
                 onClick = { viewModel.selectTab(1) },
                 text = { Text("Pantry (${fridgeItems.size})", fontSize = 12.sp) }
-            )
-            Tab(
-                selected = state.selectedTab == 2,
-                onClick = { viewModel.selectTab(2) },
-                text = { Text("Habits", fontSize = 12.sp) }
             )
         }
 
@@ -197,16 +201,17 @@ fun DayPlanScreen(
                 onLogChallengeDose = viewModel::logChallengeDose,
                 onResetChallenge = viewModel::resetChallenge,
                 onLogSavedMeal = { viewModel.logSavedMeal(it) },
-                onDeleteSavedMeal = viewModel::deleteSavedMeal
+                onDeleteSavedMeal = viewModel::deleteSavedMeal,
+                favoriteProducts = favoriteProducts,
+                recentProducts = recentProducts,
+                onQuickLog = viewModel::openQuickLogDialog,
+                onToggleFavorite = viewModel::toggleFavorite,
+                onOpenCustomFood = { viewModel.openCustomFoodDialog() }
             )
             1 -> FridgeSetupContent(
                 items = fridgeItems,
                 onAddItemClick = viewModel::openAddFridgeDialog,
                 onDeleteItem = viewModel::deleteFridgeItem
-            )
-            2 -> HabitsContent(
-                state = state,
-                onToggleHabit = viewModel::toggleHabit
             )
         }
 
@@ -237,6 +242,34 @@ fun DayPlanScreen(
             onAdd = { name, grams, cat, risk, notes ->
                 viewModel.addFridgeItem(name, grams, cat, risk, notes)
             }
+        )
+    }
+
+    if (state.showCustomFoodDialog) {
+        CustomFoodDialog(
+            existing = state.editingCustomFood,
+            onDismiss = viewModel::closeCustomFoodDialog,
+            onSave = { name, brand, cals, prot, carbs, fat, servingGrams, servingLabel ->
+                viewModel.saveCustomFood(
+                    name = name,
+                    brand = brand,
+                    calories = cals,
+                    protein = prot,
+                    carbs = carbs,
+                    fat = fat,
+                    servingGrams = servingGrams,
+                    servingLabel = servingLabel,
+                    editing = state.editingCustomFood
+                )
+            }
+        )
+    }
+
+    state.quickLogProduct?.let { product ->
+        QuickLogProductDialog(
+            product = product,
+            onDismiss = viewModel::closeQuickLogDialog,
+            onLog = { grams, slot -> viewModel.logProduct(product, grams, slot) }
         )
     }
 }
@@ -274,7 +307,12 @@ private fun TrackerAndMealsContent(
     onLogChallengeDose: (Int, Int) -> Unit,
     onResetChallenge: () -> Unit,
     onLogSavedMeal: (SavedMealEntity) -> Unit,
-    onDeleteSavedMeal: (SavedMealEntity) -> Unit
+    onDeleteSavedMeal: (SavedMealEntity) -> Unit,
+    favoriteProducts: List<LocalProductEntity>,
+    recentProducts: List<LocalProductEntity>,
+    onQuickLog: (LocalProductEntity) -> Unit,
+    onToggleFavorite: (LocalProductEntity) -> Unit,
+    onOpenCustomFood: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -399,11 +437,11 @@ private fun TrackerAndMealsContent(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         MacroProgressBar(
-                            label = if (totalProtein >= 140f) "Protein ✓" else "Protein",
+                            label = if (totalProtein >= targetProtein) "Protein ✓" else "Protein",
                             current = totalProtein,
                             target = targetProtein,
                             unit = "g",
-                            color = if (totalProtein >= 140f) FodmapGreen else Color(0xFF2196F3),
+                            color = if (totalProtein >= targetProtein) FodmapGreen else Color(0xFF2196F3),
                             modifier = Modifier.weight(1f)
                         )
                         MacroProgressBar(
@@ -478,15 +516,37 @@ private fun TrackerAndMealsContent(
                     }
                 }
 
-                OutlinedButton(
-                    onClick = onCopyPreviousDay,
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Copy Previous Day Meals", fontSize = 12.sp)
+                    OutlinedButton(
+                        onClick = onCopyPreviousDay,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Copy Previous Day", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenCustomFood,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Custom Food", fontSize = 12.sp)
+                    }
                 }
             }
+        }
+
+        item {
+            QuickAddFoodCard(
+                favorites = favoriteProducts,
+                recents = recentProducts,
+                onQuickLog = onQuickLog,
+                onToggleFavorite = onToggleFavorite
+            )
         }
 
         // Monash Phase 1 Daily FODMAP Cap Guardrails Card
@@ -609,14 +669,14 @@ private fun TrackerAndMealsContent(
                 }
             }
         } else {
-            // Group meals by mealType
-            val grouped = meals.groupBy { it.mealType }
-            grouped.forEach { (type, typeMeals) ->
+            // Canonical diary slots. Legacy meal names are folded into these four groups.
+            DiarySlot.ORDERED.forEach { slot ->
+                val slotMeals = meals.filter { DiarySlot.fromLegacy(it.mealType) == slot }
                 item {
-                    val subCals = typeMeals.sumOf { it.calories.toDouble() }.toInt()
-                    val subProt = typeMeals.sumOf { it.protein.toDouble() }.toInt()
-                    val subCarbs = typeMeals.sumOf { it.carbs.toDouble() }.toInt()
-                    val subFat = typeMeals.sumOf { it.fat.toDouble() }.toInt()
+                    val subCals = slotMeals.sumOf { it.calories.toDouble() }.toInt()
+                    val subProt = slotMeals.sumOf { it.protein.toDouble() }.toInt()
+                    val subCarbs = slotMeals.sumOf { it.carbs.toDouble() }.toInt()
+                    val subFat = slotMeals.sumOf { it.fat.toDouble() }.toInt()
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -629,25 +689,32 @@ private fun TrackerAndMealsContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = type,
+                                    text = slot.label,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = "$subCals kcal | P: ${subProt}g | C: ${subCarbs}g | F: ${subFat}g",
+                                    text = if (slotMeals.isEmpty()) "No entries"
+                                    else "$subCals kcal | P: ${subProt}g | C: ${subCarbs}g | F: ${subFat}g",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
 
-                            typeMeals.forEach { meal ->
+                            slotMeals.forEach { meal ->
                                 MealRowItem(
                                     meal = meal,
                                     onEdit = { onEditMeal(meal) },
                                     onSaveReusable = { onSaveMealAsReusable(meal) },
                                     onDelete = { onDeleteMeal(meal) }
                                 )
+                            }
+
+                            TextButton(onClick = onAddMealClick) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Add to ${slot.label}", fontSize = 12.sp)
                             }
                         }
                     }
@@ -659,6 +726,301 @@ private fun TrackerAndMealsContent(
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+}
+
+@Composable
+private fun QuickAddFoodCard(
+    favorites: List<LocalProductEntity>,
+    recents: List<LocalProductEntity>,
+    onQuickLog: (LocalProductEntity) -> Unit,
+    onToggleFavorite: (LocalProductEntity) -> Unit
+) {
+    if (favorites.isEmpty() && recents.isEmpty()) return
+    val recentOnly = recents.filter { recent -> favorites.none { it.barcode == recent.barcode } }.take(5)
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Quick Add",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            if (favorites.isNotEmpty()) {
+                Text(
+                    text = "Favorites",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                favorites.take(5).forEach { product ->
+                    ProductQuickRow(product, onQuickLog, onToggleFavorite, isFavorite = true)
+                }
+            }
+            if (recentOnly.isNotEmpty()) {
+                Text(
+                    text = "Recent",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                recentOnly.forEach { product ->
+                    ProductQuickRow(product, onQuickLog, onToggleFavorite, isFavorite = false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductQuickRow(
+    product: LocalProductEntity,
+    onQuickLog: (LocalProductEntity) -> Unit,
+    onToggleFavorite: (LocalProductEntity) -> Unit,
+    isFavorite: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(
+            onClick = { onQuickLog(product) },
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = "${product.productName} • ${product.caloriesPer100g?.toInt() ?: 0} kcal/100g",
+                fontSize = 12.sp
+            )
+        }
+        TextButton(onClick = { onToggleFavorite(product) }) {
+            Text(
+                text = if (isFavorite) "★" else "☆",
+                fontSize = 18.sp,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomFoodDialog(
+    existing: LocalProductEntity?,
+    onDismiss: () -> Unit,
+    onSave: (
+        name: String,
+        brand: String?,
+        calories: Float,
+        protein: Float,
+        carbs: Float,
+        fat: Float,
+        servingGrams: Float?,
+        servingLabel: String?
+    ) -> Unit
+) {
+    var name by remember { mutableStateOf(existing?.productName.orEmpty()) }
+    var brand by remember { mutableStateOf(existing?.brand.orEmpty()) }
+    var servingGramsText by remember { mutableStateOf(existing?.servingGrams?.toInt()?.toString().orEmpty()) }
+    var servingLabel by remember { mutableStateOf(existing?.servingLabel.orEmpty()) }
+    var perServing by remember { mutableStateOf(false) }
+    var caloriesText by remember { mutableStateOf(existing?.caloriesPer100g?.toInt()?.toString().orEmpty()) }
+    var proteinText by remember { mutableStateOf(existing?.proteinPer100g?.toInt()?.toString().orEmpty()) }
+    var carbsText by remember { mutableStateOf(existing?.carbsPer100g?.toInt()?.toString().orEmpty()) }
+    var fatText by remember { mutableStateOf(existing?.fatPer100g?.toInt()?.toString().orEmpty()) }
+
+    val servingGrams = servingGramsText.toFloatOrNull()
+    val calories = caloriesText.toFloatOrNull() ?: 0f
+    val protein = proteinText.toFloatOrNull() ?: 0f
+    val carbs = carbsText.toFloatOrNull() ?: 0f
+    val fat = fatText.toFloatOrNull() ?: 0f
+
+    val valid = name.isNotBlank() && calories >= 0f && protein >= 0f && carbs >= 0f && fat >= 0f &&
+        (!perServing || (servingGrams != null && servingGrams > 0f))
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) "New Custom Food" else "Edit Custom Food") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Food name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = brand,
+                    onValueChange = { brand = it },
+                    label = { Text("Brand (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = !perServing,
+                        onClick = { perServing = false },
+                        label = { Text("Per 100 g") }
+                    )
+                    FilterChip(
+                        selected = perServing,
+                        onClick = { perServing = true },
+                        label = { Text("Per serving") }
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = servingGramsText,
+                        onValueChange = { servingGramsText = it },
+                        label = { Text("Serving size (g)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = servingLabel,
+                        onValueChange = { servingLabel = it },
+                        label = { Text("Serving name") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    text = if (perServing) "Enter macros for one serving; they are converted to per 100 g."
+                    else "Enter macros per 100 g.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = caloriesText,
+                        onValueChange = { caloriesText = it },
+                        label = { Text("kcal") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = proteinText,
+                        onValueChange = { proteinText = it },
+                        label = { Text("Protein g") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = carbsText,
+                        onValueChange = { carbsText = it },
+                        label = { Text("Carbs g") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = fatText,
+                        onValueChange = { fatText = it },
+                        label = { Text("Fat g") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = valid,
+                onClick = {
+                    val grams = servingGrams?.takeIf { it > 0f }
+                    fun normalize(value: Float): Float =
+                        if (perServing && grams != null) NutritionMath.perServingToPer100g(value, grams) ?: 0f
+                        else value
+                    onSave(
+                        name.trim(),
+                        brand.trim().ifBlank { null },
+                        normalize(calories),
+                        normalize(protein),
+                        normalize(carbs),
+                        normalize(fat),
+                        grams,
+                        servingLabel.trim().ifBlank { null }
+                    )
+                }
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun QuickLogProductDialog(
+    product: LocalProductEntity,
+    onDismiss: () -> Unit,
+    onLog: (grams: Float, slot: DiarySlot) -> Unit
+) {
+    var gramsText by remember { mutableStateOf((product.servingGrams ?: 100f).toInt().toString()) }
+    var slot by remember { mutableStateOf(DiarySlot.SNACKS) }
+    val grams = gramsText.toFloatOrNull() ?: 0f
+    val portion = NutritionMath.portion(
+        caloriesPer100g = product.caloriesPer100g ?: 0f,
+        proteinPer100g = product.proteinPer100g ?: 0f,
+        carbsPer100g = product.carbsPer100g ?: 0f,
+        fatPer100g = product.fatPer100g ?: 0f,
+        grams = grams
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(product.productName) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = gramsText,
+                    onValueChange = { gramsText = it },
+                    label = { Text("Grams") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "%.0f kcal • P %.1f g • C %.1f g • F %.1f g".format(
+                        portion.calories, portion.protein, portion.carbs, portion.fat
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DiarySlot.ORDERED.forEach { option ->
+                        FilterChip(
+                            selected = slot == option,
+                            onClick = { slot = option },
+                            label = { Text(option.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                if (product.isEstimated) {
+                    Text(
+                        text = "AI-estimated nutrition. Review before relying on it.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FodmapAmber
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = grams > 0f,
+                onClick = { onLog(grams, slot) }
+            ) { Text("Log") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable

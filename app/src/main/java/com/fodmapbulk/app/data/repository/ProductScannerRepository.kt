@@ -3,6 +3,7 @@ package com.fodmapbulk.app.data.repository
 import com.fodmapbulk.app.data.local.LocalProductDao
 import com.fodmapbulk.app.data.local.LocalProductEntity
 import com.fodmapbulk.app.data.remote.OpenFoodFactsApi
+import com.fodmapbulk.app.data.remote.OFFNutriments
 import com.fodmapbulk.app.domain.engine.FodmapClassifier
 import com.fodmapbulk.app.domain.engine.FodmapRuleEngine
 import com.fodmapbulk.app.domain.model.AnalysisResult
@@ -23,7 +24,8 @@ data class OFFSearchItem(
     val sodiumPer100g: Float?,
     val risk: FodmapRisk,
     val statusTagLabel: String,
-    val clinicalNotes: String
+    val clinicalNotes: String,
+    val nutritionComplete: Boolean = true
 )
 
 class ProductScannerRepository(
@@ -74,15 +76,20 @@ class ProductScannerRepository(
                 val analysis = engine.analyzePackaged(ingredientsText, name)
                 val finalResult = analysis.copy(barcode = barcode)
 
-                // Extract nutriments if present
+                // Extract nutriments if present. A product without per-100 g macros is
+                // unusable for the diary: reject it instead of caching fake zeros.
                 val nutriments = product.nutriments
-                val cals = nutriments?.energyKcal100g ?: 0f
-                val prot = nutriments?.proteins100g ?: 0f
-                val carbs = nutriments?.carbohydrates100g ?: 0f
-                val fat = nutriments?.fat100g ?: 0f
-                val sugars = nutriments?.sugars100g
-                val fiber = nutriments?.fiber100g
-                val sodium = nutriments?.sodium100g
+                val missingFields = missingNutritionFields(nutriments)
+                if (missingFields.isNotEmpty()) {
+                    return Result.failure(IncompleteNutritionException(barcode, missingFields))
+                }
+                val cals = nutriments!!.energyKcal100g!!
+                val prot = nutriments.proteins100g!!
+                val carbs = nutriments.carbohydrates100g!!
+                val fat = nutriments.fat100g!!
+                val sugars = nutriments.sugars100g
+                val fiber = nutriments.fiber100g
+                val sodium = nutriments.sodium100g
                 val statusTag = FodmapClassifier.classifyStatusTag(name, ingredientsText)
 
                 // Cache in local products for offline access
@@ -104,7 +111,9 @@ class ProductScannerRepository(
                         sodiumPer100g = sodium,
                         fodmapStatusTag = statusTag.name,
                         notes = finalResult.clinicalNotes,
-                        isCustom = false
+                        isCustom = false,
+                        source = "OPEN_FOOD_FACTS",
+                        updatedAt = System.currentTimeMillis()
                     )
                 )
 
@@ -129,6 +138,7 @@ class ProductScannerRepository(
                 val analysis = engine.analyzePackaged(ing, name)
                 val statusTag = FodmapClassifier.classifyStatusTag(name, ing)
                 val n = product.nutriments
+                val missing = missingNutritionFields(n)
                 OFFSearchItem(
                     barcode = code,
                     productName = name,
@@ -143,7 +153,8 @@ class ProductScannerRepository(
                     sodiumPer100g = n?.sodium100g,
                     risk = analysis.risk,
                     statusTagLabel = statusTag.label,
-                    clinicalNotes = analysis.clinicalNotes
+                    clinicalNotes = analysis.clinicalNotes,
+                    nutritionComplete = missing.isEmpty()
                 )
             }
             Result.success(items)
@@ -153,6 +164,9 @@ class ProductScannerRepository(
     }
 
     suspend fun saveOffProductToLocal(item: OFFSearchItem) {
+        if (!item.nutritionComplete) {
+            throw IncompleteNutritionException(item.barcode, listOf("calories", "protein", "carbs", "fat"))
+        }
         val analysis = engine.analyzePackaged(item.ingredientsText, item.productName)
         val statusTag = FodmapClassifier.classifyStatusTag(item.productName, item.ingredientsText)
         localProductDao.insertOrUpdate(
@@ -173,7 +187,9 @@ class ProductScannerRepository(
                 sodiumPer100g = item.sodiumPer100g,
                 fodmapStatusTag = statusTag.name,
                 notes = item.clinicalNotes,
-                isCustom = true
+                isCustom = true,
+                source = "OPEN_FOOD_FACTS",
+                updatedAt = System.currentTimeMillis()
             )
         )
     }
@@ -206,7 +222,9 @@ class ProductScannerRepository(
             carbsPer100g = carbsPer100g,
             fatPer100g = fatPer100g,
             notes = notes?.trim()?.ifBlank { null } ?: analysis.clinicalNotes,
-            isCustom = true
+            isCustom = true,
+            source = "OCR",
+            updatedAt = System.currentTimeMillis()
         )
         localProductDao.insertOrUpdate(entity)
 
@@ -223,3 +241,19 @@ class ProductScannerRepository(
 
 class ProductNotFoundException(val barcode: String) :
     Exception("Product not found in Open Food Facts ($barcode). You can add it to your local catalog using OCR below.")
+
+class IncompleteNutritionException(val barcode: String, val missingFields: List<String>) :
+    Exception(
+        "Open Food Facts has incomplete nutrition for $barcode (missing: ${missingFields.joinToString(", ")}). " +
+            "Scan the nutrition label instead; the product was not saved."
+    )
+
+internal fun missingNutritionFields(nutriments: OFFNutriments?): List<String> {
+    if (nutriments == null) return listOf("calories", "protein", "carbs", "fat")
+    val missing = mutableListOf<String>()
+    if (nutriments.energyKcal100g == null || nutriments.energyKcal100g < 0f) missing += "calories"
+    if (nutriments.proteins100g == null || nutriments.proteins100g < 0f) missing += "protein"
+    if (nutriments.carbohydrates100g == null || nutriments.carbohydrates100g < 0f) missing += "carbs"
+    if (nutriments.fat100g == null || nutriments.fat100g < 0f) missing += "fat"
+    return missing
+}

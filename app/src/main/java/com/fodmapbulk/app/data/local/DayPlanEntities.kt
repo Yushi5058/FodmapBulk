@@ -37,7 +37,10 @@ data class DayPlanMealEntity(
     val stackingLoad: Float,
     val risk: FodmapRisk,
     val fodmapStatusTag: String = "PHASE_1_GREEN",
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val foodSourceType: String? = null,
+    val foodSourceId: String? = null,
+    val isEstimated: Boolean = false
 )
 
 @Dao

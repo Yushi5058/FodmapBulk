@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -72,6 +74,10 @@ fun SettingsScreen(
     var units by remember(settings.units) { mutableStateOf(settings.units) }
     var notificationsEnabled by remember(settings.notificationsEnabled) { mutableStateOf(settings.notificationsEnabled) }
     var spacingHours by remember(settings.mealSpacingAlertHours) { mutableIntStateOf(settings.mealSpacingAlertHours) }
+    var targetCaloriesText by remember(settings.customTargetCalories) { mutableStateOf(settings.customTargetCalories.toString()) }
+    var targetProteinText by remember(settings.customTargetProtein) { mutableStateOf(settings.customTargetProtein.toString()) }
+    var targetCarbsText by remember(settings.customTargetCarbs) { mutableStateOf(settings.customTargetCarbs.toString()) }
+    var targetFatText by remember(settings.customTargetFat) { mutableStateOf(settings.customTargetFat.toString()) }
 
     var activityExpanded by remember { mutableStateOf(false) }
     var goalExpanded by remember { mutableStateOf(false) }
@@ -96,16 +102,17 @@ fun SettingsScreen(
         else -> 1.55f
     }
     val tdee = (bmr * mult).toInt()
-    val targetCalories = when (goal.lowercase()) {
+    val autoTargetCalories = when (goal.lowercase()) {
         "maintenance" -> tdee
         "lean_bulk" -> tdee + surplus
         "aggressive_bulk" -> tdee + 500
         "cut" -> (tdee - 400).coerceAtLeast(1400)
         else -> tdee + surplus
     }
-    val targetProtein = (weight * 2.0f).toInt()
-    val targetFat = (weight * 0.95f).toInt()
-    val targetCarbs = ((targetCalories - (targetProtein * 4) - (targetFat * 9)).coerceAtLeast(400) / 4f).toInt()
+    val targetCalories = targetCaloriesText.toIntOrNull() ?: settings.customTargetCalories
+    val targetProtein = targetProteinText.toIntOrNull() ?: settings.customTargetProtein
+    val targetCarbs = targetCarbsText.toIntOrNull() ?: settings.customTargetCarbs
+    val targetFat = targetFatText.toIntOrNull() ?: settings.customTargetFat
 
     fun saveProfile() {
         viewModel.updateProfileAndTdee(
@@ -121,7 +128,11 @@ fun SettingsScreen(
             currency = currency,
             units = units,
             notificationsEnabled = notificationsEnabled,
-            mealSpacingAlertHours = spacingHours
+            mealSpacingAlertHours = spacingHours,
+            targetCalories = targetCalories,
+            targetProtein = targetProtein,
+            targetCarbs = targetCarbs,
+            targetFat = targetFat
         )
         isEditing = false
         activityExpanded = false
@@ -142,6 +153,10 @@ fun SettingsScreen(
         units = settings.units
         notificationsEnabled = settings.notificationsEnabled
         spacingHours = settings.mealSpacingAlertHours
+        targetCaloriesText = settings.customTargetCalories.toString()
+        targetProteinText = settings.customTargetProtein.toString()
+        targetCarbsText = settings.customTargetCarbs.toString()
+        targetFatText = settings.customTargetFat.toString()
         activityExpanded = false
         goalExpanded = false
         isEditing = false
@@ -385,6 +400,63 @@ fun SettingsScreen(
                         }
                     }
 
+                    Text(
+                        text = "Daily Macro Targets",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = targetCaloriesText,
+                            onValueChange = { targetCaloriesText = it },
+                            label = { Text("kcal") },
+                            enabled = isEditing,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = targetProteinText,
+                            onValueChange = { targetProteinText = it },
+                            label = { Text("Protein g") },
+                            enabled = isEditing,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = targetCarbsText,
+                            onValueChange = { targetCarbsText = it },
+                            label = { Text("Carbs g") },
+                            enabled = isEditing,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = targetFatText,
+                            onValueChange = { targetFatText = it },
+                            label = { Text("Fat g") },
+                            enabled = isEditing,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+                    Text(
+                        text = "TDEE-based suggestion: $autoTargetCalories kcal. Manual targets above drive the diary.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(8.dp),
@@ -409,12 +481,12 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Target Bulking Calories:", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                                Text("Daily Targets:", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                                 Text("$targetCalories kcal", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                             }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Macro Split: ${targetProtein}g Protein (2g/kg) • ${targetCarbs}g Carbs • ${targetFat}g Fat",
+                                text = "Macro Split: ${targetProtein}g Protein • ${targetCarbs}g Carbs • ${targetFat}g Fat",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold
                             )

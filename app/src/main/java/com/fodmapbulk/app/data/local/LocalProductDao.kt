@@ -29,6 +29,12 @@ interface LocalProductDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(products: List<LocalProductEntity>)
 
+    @Query("DELETE FROM local_products WHERE barcode = :barcode")
+    suspend fun deleteByBarcode(barcode: String)
+
+    @Query("SELECT * FROM local_products WHERE isCustom = 1 ORDER BY updatedAt DESC, productName ASC")
+    fun observeCustomProducts(): Flow<List<LocalProductEntity>>
+
     @Query("SELECT COUNT(*) FROM local_products")
     suspend fun count(): Int
 }

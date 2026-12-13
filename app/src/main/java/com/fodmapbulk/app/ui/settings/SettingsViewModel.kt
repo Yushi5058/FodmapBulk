@@ -40,7 +40,11 @@ class SettingsViewModel(private val dao: UserSettingsDao) : ViewModel() {
         currency: String? = null,
         units: String? = null,
         notificationsEnabled: Boolean? = null,
-        mealSpacingAlertHours: Int? = null
+        mealSpacingAlertHours: Int? = null,
+        targetCalories: Int? = null,
+        targetProtein: Int? = null,
+        targetCarbs: Int? = null,
+        targetFat: Int? = null
     ) {
         viewModelScope.launch {
             val current = settings.value
@@ -57,7 +61,11 @@ class SettingsViewModel(private val dao: UserSettingsDao) : ViewModel() {
                 currency = currency ?: current.currency,
                 units = units ?: current.units,
                 notificationsEnabled = notificationsEnabled ?: current.notificationsEnabled,
-                mealSpacingAlertHours = mealSpacingAlertHours ?: current.mealSpacingAlertHours
+                mealSpacingAlertHours = mealSpacingAlertHours ?: current.mealSpacingAlertHours,
+                customTargetCalories = (targetCalories ?: current.customTargetCalories).coerceIn(0, 10000),
+                customTargetProtein = (targetProtein ?: current.customTargetProtein).coerceIn(0, 1000),
+                customTargetCarbs = (targetCarbs ?: current.customTargetCarbs).coerceIn(0, 1500),
+                customTargetFat = (targetFat ?: current.customTargetFat).coerceIn(0, 500)
             )
             dao.insertSettings(updated)
             _saveMessage.update { "✓ Profile saved! Plan adjusted to ${updated.getEffectiveTargetCalories()} kcal across ${updated.numberOfMeals} meals." }

@@ -17,7 +17,7 @@ object DataPortabilityManager {
 
     suspend fun exportToJson(db: AppDatabase): String = withContext(Dispatchers.IO) {
         val root = JSONObject()
-        root.put("schemaVersion", 6)
+        root.put("schemaVersion", 7)
         root.put("exportedAt", System.currentTimeMillis())
 
         val mealsArr = JSONArray()
@@ -53,6 +53,10 @@ object DataPortabilityManager {
                 put("fatPer100g", p.fatPer100g?.toDouble() ?: JSONObject.NULL)
                 put("notes", p.notes ?: JSONObject.NULL)
                 put("isCustom", p.isCustom)
+                put("servingGrams", p.servingGrams?.toDouble() ?: JSONObject.NULL)
+                put("servingLabel", p.servingLabel ?: JSONObject.NULL)
+                put("source", p.source)
+                put("isEstimated", p.isEstimated)
             })
         }
         root.put("customFoods", productsArr)
@@ -160,7 +164,12 @@ object DataPortabilityManager {
                         carbsPer100g = if (o.isNull("carbsPer100g")) null else o.optDouble("carbsPer100g").toFloat(),
                         fatPer100g = if (o.isNull("fatPer100g")) null else o.optDouble("fatPer100g").toFloat(),
                         notes = if (o.isNull("notes")) null else o.optString("notes"),
-                        isCustom = o.optBoolean("isCustom", true)
+                        isCustom = o.optBoolean("isCustom", true),
+                        servingGrams = if (o.isNull("servingGrams")) null else o.optDouble("servingGrams").toFloat(),
+                        servingLabel = if (o.isNull("servingLabel")) null else o.optString("servingLabel"),
+                        source = o.optString("source", "IMPORT"),
+                        isEstimated = o.optBoolean("isEstimated", false),
+                        updatedAt = System.currentTimeMillis()
                     )
                 )
                 count++

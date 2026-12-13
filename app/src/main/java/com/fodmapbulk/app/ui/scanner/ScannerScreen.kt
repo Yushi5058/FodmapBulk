@@ -360,6 +360,14 @@ private fun BarcodeScannerModeView(
                                     color = badgeColor,
                                     fontWeight = FontWeight.Bold
                                 )
+                                if (!offItem.nutritionComplete) {
+                                    Text(
+                                        text = "⚠ Missing per-100 g macros. Scan the label to add this food.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = FodmapAmber,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                             Surface(
                                 color = badgeColor.copy(alpha = 0.15f),
@@ -380,6 +388,7 @@ private fun BarcodeScannerModeView(
                         ) {
                             Button(
                                 onClick = { onSaveOffItem(offItem) },
+                                enabled = offItem.nutritionComplete,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("Save to Local Custom Foods", fontSize = 11.sp)

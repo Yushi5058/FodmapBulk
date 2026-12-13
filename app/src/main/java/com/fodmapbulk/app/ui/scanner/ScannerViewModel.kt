@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fodmapbulk.app.data.local.LocalProductEntity
 import com.fodmapbulk.app.data.repository.OFFSearchItem
+import com.fodmapbulk.app.data.repository.IncompleteNutritionException
 import com.fodmapbulk.app.data.repository.ProductNotFoundException
 import com.fodmapbulk.app.data.repository.ProductScannerRepository
 import com.fodmapbulk.app.domain.engine.IngredientOcrParser
@@ -276,9 +277,18 @@ class ScannerViewModel(private val repository: ProductScannerRepository) : ViewM
 
     fun saveOffItemToLocal(item: OFFSearchItem) {
         viewModelScope.launch {
-            repository.saveOffProductToLocal(item)
-            _uiState.update {
-                it.copy(notificationMessage = "✓ Saved '${item.productName}' to Local Custom Foods!")
+            try {
+                repository.saveOffProductToLocal(item)
+                _uiState.update {
+                    it.copy(notificationMessage = "✓ Saved '${item.productName}' to Local Custom Foods!")
+                }
+            } catch (e: IncompleteNutritionException) {
+                _uiState.update {
+                    it.copy(
+                        error = e.message,
+                        notificationMessage = null
+                    )
+                }
             }
         }
     }

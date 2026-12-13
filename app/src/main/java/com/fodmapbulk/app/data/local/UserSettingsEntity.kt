@@ -26,11 +26,11 @@ data class UserSettingsEntity(
     val units: String = "metric", // "metric", "imperial"
     val notificationsEnabled: Boolean = true,
     val mealSpacingAlertHours: Int = 3,
-    // Custom overrides if desired (0 means auto-calculated from TDEE)
-    val customTargetCalories: Int = 2850,
-    val customTargetProtein: Int = 140,
-    val customTargetCarbs: Int = 0,
-    val customTargetFat: Int = 0
+    // Manual macro targets. A value of 0 falls back to the TDEE-derived estimate.
+    val customTargetCalories: Int = 3000,
+    val customTargetProtein: Int = 150,
+    val customTargetCarbs: Int = 430,
+    val customTargetFat: Int = 80
 ) {
     fun calculateBmr(): Float {
         // Mifflin-St Jeor formula
