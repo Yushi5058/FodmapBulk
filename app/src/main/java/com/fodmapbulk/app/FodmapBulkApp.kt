@@ -42,6 +42,13 @@ class AppContainer(context: android.content.Context) {
     val challengeStateDao = database.challengeStateDao()
     val dailyMetricsDao = database.dailyMetricsDao()
     val workoutDao = database.workoutDao()
+    val workoutTemplateDao = database.workoutTemplateDao()
+    val workoutProgressDao = database.workoutProgressDao()
+    val workoutRepository = com.fodmapbulk.app.data.repository.WorkoutRepository(
+        database.workoutDao(),
+        database.workoutTemplateDao(),
+        database.workoutProgressDao()
+    )
     val foodFavoriteDao = database.foodFavoriteDao()
     val nutritionRepository = com.fodmapbulk.app.data.repository.NutritionRepository(
         database.localProductDao(),

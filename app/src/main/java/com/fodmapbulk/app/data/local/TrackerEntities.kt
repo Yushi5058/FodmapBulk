@@ -1,5 +1,6 @@
 package com.fodmapbulk.app.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Entity
@@ -150,7 +151,9 @@ data class WorkoutSetEntity(
     val rpe: Float? = null,
     val completedCleanly: Boolean = true,
     val progressionHint: String? = null,
-    val orderIndex: Int = 0
+    val orderIndex: Int = 0,
+    @ColumnInfo(defaultValue = "0")
+    val stage: Int = 0 // GZCLP ladder stage used for this lift
 ) {
     fun weightInKg(): Float =
         if (weightUnit.equals("lbs", ignoreCase = true)) weightValue * 0.45359237f else weightValue
@@ -205,6 +208,9 @@ interface WorkoutDao {
 
     @Delete
     suspend fun deleteSet(set: WorkoutSetEntity)
+
+    @Query("SELECT * FROM workout_sessions WHERE id = :id LIMIT 1")
+    suspend fun getSessionById(id: Long): WorkoutSessionEntity?
 
     @Query("SELECT COUNT(*) FROM workout_sessions")
     suspend fun countSessions(): Int
