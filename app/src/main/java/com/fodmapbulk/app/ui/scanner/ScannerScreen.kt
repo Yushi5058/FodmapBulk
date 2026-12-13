@@ -1,8 +1,11 @@
 package com.fodmapbulk.app.ui.scanner
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,7 +32,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
@@ -73,6 +79,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,7 +87,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fodmapbulk.app.FodmapBulkApp
+import java.io.ByteArrayOutputStream
 import com.fodmapbulk.app.data.local.LocalProductEntity
+import com.fodmapbulk.app.data.remote.VisionLabelResult
 import com.fodmapbulk.app.data.repository.OFFSearchItem
 import com.fodmapbulk.app.domain.engine.IngredientOcrParser
 import com.fodmapbulk.app.domain.engine.NutritionTableOcrParser
@@ -172,7 +181,10 @@ fun ScannerScreen(
                 onOpenManualAdd = { text ->
                     viewModel.openAddProductDialog()
                     viewModel.onIngredientsOcrTextExtracted(text)
-                }
+                },
+                onAnalyzeVisionLabel = viewModel::analyzeVisionLabel,
+                onAnalyzeVisionIngredients = viewModel::analyzeVisionIngredients,
+                onClearVisionError = viewModel::clearVisionError
             )
         }
     }
@@ -184,6 +196,22 @@ fun ScannerScreen(
             onSave = { barcode, name, brand, ingredients, risk, cals, prot, carbs, fat, notes ->
                 viewModel.saveOcrProduct(barcode, name, brand, ingredients, risk, cals, prot, carbs, fat, notes)
             }
+        )
+    }
+
+    state.visionLabelResult?.let { result ->
+        VisionLabelConfirmDialog(
+            result = result,
+            onDismiss = viewModel::dismissVisionLabelResult,
+            onSave = viewModel::saveVisionLabel
+        )
+    }
+
+    state.visionIngredientResult?.let { result ->
+        VisionIngredientConfirmDialog(
+            result = result,
+            onDismiss = viewModel::dismissVisionIngredientResult,
+            onSave = viewModel::saveVisionIngredients
         )
     }
 }
@@ -526,7 +554,10 @@ private fun OcrLabelScannerModeView(
     state: ScannerUiState,
     onAnalyzeText: (String) -> Unit,
     onAutoAddProduct: (name: String, text: String, risk: FodmapRisk, cals: Float, prot: Float, carbs: Float, fat: Float) -> Unit,
-    onOpenManualAdd: (String) -> Unit
+    onOpenManualAdd: (String) -> Unit,
+    onAnalyzeVisionLabel: (ByteArray) -> Unit,
+    onAnalyzeVisionIngredients: (ByteArray) -> Unit,
+    onClearVisionError: () -> Unit
 ) {
     val context = LocalContext.current
     var hasCameraPermission by remember {
@@ -539,6 +570,17 @@ private fun OcrLabelScannerModeView(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+    }
+
+    val labelImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        uri?.let { decodeImageForVision(context, it)?.let(onAnalyzeVisionLabel) }
+    }
+    val ingredientImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        uri?.let { decodeImageForVision(context, it)?.let(onAnalyzeVisionIngredients) }
     }
 
     var manualInputText by remember { mutableStateOf(state.liveOcrInputText) }
@@ -608,6 +650,71 @@ private fun OcrLabelScannerModeView(
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // AI Vision fallback: photograph a label or ingredient list.
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "AI Vision Fallback",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (!state.visionConfigured) {
+                        Text(
+                            text = "AI vision is off. Set VISION_BASE_URL and VISION_MODEL (Ollama, LM Studio, or any OpenAI-compatible endpoint) in your environment or local.properties, then rebuild.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = "Photograph a nutrition label for exact macros, or an ingredient list to flag high-FODMAP triggers. AI results are always marked Estimated and need your confirmation.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { labelImagePicker.launch("image/*") },
+                                enabled = !state.isVisionLoading,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Label Photo", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { ingredientImagePicker.launch("image/*") },
+                                enabled = !state.isVisionLoading,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Ingredients Photo", fontSize = 12.sp)
+                            }
+                        }
+                        if (state.isVisionLoading) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                                Text("Reading photo…", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        state.visionError?.let { error ->
+                            Text(
+                                text = error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FodmapRed
+                            )
+                            TextButton(onClick = onClearVisionError) { Text("Dismiss") }
                         }
                     }
                 }
@@ -1245,5 +1352,252 @@ fun OcrProductScanDialog(
                 Text("Cancel")
             }
         }
+    )
+}
+
+private fun decodeImageForVision(context: Context, uri: Uri): ByteArray? = runCatching {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    val maxDimension = 1280
+    var sampleSize = 1
+    while (bounds.outWidth / (sampleSize * 2) >= maxDimension || bounds.outHeight / (sampleSize * 2) >= maxDimension) {
+        sampleSize *= 2
+    }
+    val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val bitmap = resolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, decodeOptions)
+    } ?: return null
+
+    ByteArrayOutputStream().use { out ->
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        bitmap.recycle()
+        out.toByteArray()
+    }
+}.getOrNull()
+
+@Composable
+private fun VisionLabelConfirmDialog(
+    result: VisionLabelResult,
+    onDismiss: () -> Unit,
+    onSave: (String, String?, Float, Float, Float, Float) -> Unit
+) {
+    var name by remember { mutableStateOf(result.productName.orEmpty()) }
+    var brand by remember { mutableStateOf(result.brand.orEmpty()) }
+    var calories by remember { mutableStateOf(result.macros.calories.toInt().toString()) }
+    var protein by remember { mutableStateOf(result.macros.protein.toString()) }
+    var carbs by remember { mutableStateOf(result.macros.carbs.toString()) }
+    var fat by remember { mutableStateOf(result.macros.fat.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Confirm AI Label Scan") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "AI-generated from a photo (confidence: ${result.confidence}). Verify against the package before saving. Saved as Estimated.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FodmapAmber
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Product name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = brand,
+                    onValueChange = { brand = it },
+                    label = { Text("Brand (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Macros per 100 g", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = calories,
+                        onValueChange = { calories = it },
+                        label = { Text("kcal") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = protein,
+                        onValueChange = { protein = it },
+                        label = { Text("Protein g") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = carbs,
+                        onValueChange = { carbs = it },
+                        label = { Text("Carbs g") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = fat,
+                        onValueChange = { fat = it },
+                        label = { Text("Fat g") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        name.trim(),
+                        brand.trim().ifBlank { null },
+                        calories.toFloatOrNull() ?: 0f,
+                        protein.toFloatOrNull() ?: 0f,
+                        carbs.toFloatOrNull() ?: 0f,
+                        fat.toFloatOrNull() ?: 0f
+                    )
+                }
+            ) { Text("Save as Estimated") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun VisionIngredientConfirmDialog(
+    result: IngredientVisionUi,
+    onDismiss: () -> Unit,
+    onSave: (String, String, FodmapRisk, Float, Float, Float, Float) -> Unit
+) {
+    var name by remember { mutableStateOf(result.productName.orEmpty()) }
+    var ingredients by remember { mutableStateOf(result.ingredientsText) }
+    var risk by remember { mutableStateOf(result.risk) }
+    var calories by remember { mutableStateOf((result.caloriesPer100g ?: 0f).toInt().toString()) }
+    var protein by remember { mutableStateOf((result.proteinPer100g ?: 0f).toString()) }
+    var carbs by remember { mutableStateOf((result.carbsPer100g ?: 0f).toString()) }
+    var fat by remember { mutableStateOf((result.fatPer100g ?: 0f).toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Confirm AI Ingredient Scan") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "AI-generated (confidence: ${result.confidence}). Triggers are suggestions, not a diagnosis. Adjust before saving.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FodmapAmber
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Product name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = ingredients,
+                    onValueChange = { ingredients = it },
+                    label = { Text("Ingredients") },
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (result.triggers.isNotEmpty()) {
+                    Text(
+                        text = "Flagged triggers: ${result.triggers.joinToString(", ")}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = FodmapRed
+                    )
+                }
+                Text("FODMAP verdict", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = risk == FodmapRisk.GREEN,
+                        onClick = { risk = FodmapRisk.GREEN },
+                        label = { Text("Green", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = risk == FodmapRisk.AMBER,
+                        onClick = { risk = FodmapRisk.AMBER },
+                        label = { Text("Amber", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = risk == FodmapRisk.RED,
+                        onClick = { risk = FodmapRisk.RED },
+                        label = { Text("Red", fontSize = 11.sp) }
+                    )
+                }
+                Text("Estimated macros per 100 g (optional)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = calories,
+                        onValueChange = { calories = it },
+                        label = { Text("kcal") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = protein,
+                        onValueChange = { protein = it },
+                        label = { Text("Protein g") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = carbs,
+                        onValueChange = { carbs = it },
+                        label = { Text("Carbs g") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = fat,
+                        onValueChange = { fat = it },
+                        label = { Text("Fat g") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank() && ingredients.isNotBlank(),
+                onClick = {
+                    onSave(
+                        name.trim(),
+                        ingredients.trim(),
+                        risk,
+                        calories.toFloatOrNull() ?: 0f,
+                        protein.toFloatOrNull() ?: 0f,
+                        carbs.toFloatOrNull() ?: 0f,
+                        fat.toFloatOrNull() ?: 0f
+                    )
+                }
+            ) { Text("Save as Estimated") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
