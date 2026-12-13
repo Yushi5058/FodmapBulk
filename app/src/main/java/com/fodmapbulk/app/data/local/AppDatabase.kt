@@ -32,9 +32,12 @@ import java.util.Locale
         DailyMetricsEntity::class,
         WorkoutSessionEntity::class,
         WorkoutSetEntity::class,
-        FoodFavoriteEntity::class
+        FoodFavoriteEntity::class,
+        WorkoutTemplateEntity::class,
+        WorkoutTemplateExerciseEntity::class,
+        WorkoutProgressEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -50,6 +53,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun challengeStateDao(): ChallengeStateDao
     abstract fun dailyMetricsDao(): DailyMetricsDao
     abstract fun workoutDao(): WorkoutDao
+    abstract fun workoutTemplateDao(): WorkoutTemplateDao
+    abstract fun workoutProgressDao(): WorkoutProgressDao
     abstract fun foodFavoriteDao(): FoodFavoriteDao
 
     companion object {
@@ -218,6 +223,62 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * GZCLP template/progression schema. Additive: existing sessions and sets keep
+         * working, and new sets remember which progression stage they used.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE workout_sets ADD COLUMN stage INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS workout_templates (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        orderIndex INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS workout_template_exercises (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        templateId TEXT NOT NULL,
+                        exerciseName TEXT NOT NULL,
+                        tier TEXT NOT NULL,
+                        sets INTEGER NOT NULL,
+                        reps INTEGER NOT NULL,
+                        amrapReps INTEGER,
+                        weightValue REAL NOT NULL,
+                        weightUnit TEXT NOT NULL,
+                        orderIndex INTEGER NOT NULL,
+                        FOREIGN KEY(templateId) REFERENCES workout_templates(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_workout_template_exercises_templateId " +
+                        "ON workout_template_exercises(templateId)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS workout_progress (
+                        exerciseName TEXT NOT NULL,
+                        tier TEXT NOT NULL,
+                        stage INTEGER NOT NULL,
+                        weightValue REAL NOT NULL,
+                        weightUnit TEXT NOT NULL,
+                        amrapBest INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        PRIMARY KEY(exerciseName, tier)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -233,7 +294,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "fodmap_bulk.db"
                     )
-                        .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                        .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                         .addCallback(SeedDatabaseCallback(context.applicationContext))
                         .build()
                     INSTANCE = built
@@ -286,6 +347,12 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
 
     private suspend fun seedTrackerBaselines(database: AppDatabase) {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+
+        if (database.workoutTemplateDao().countTemplates() == 0) {
+            val (templates, exercises) = com.fodmapbulk.app.domain.engine.GzclpProgram.defaultTemplates()
+            database.workoutTemplateDao().upsertTemplates(templates)
+            database.workoutTemplateDao().upsertExercises(exercises)
+        }
 
         if (database.weightDao().count() == 0) {
             database.weightDao().upsert(
@@ -401,7 +468,7 @@ private class SeedDatabaseCallback(private val appContext: Context) : RoomDataba
             val sessionId = database.workoutDao().insertSession(
                 WorkoutSessionEntity(
                     date = today,
-                    templateName = "Deadlift / OHP Day (Wrist-Safe GZCLP)",
+                    templateName = "B1",
                     notes = "Seeded latest wrist-safe GZCLP session",
                     totalTonnageKg = totalTonnage,
                     durationMinutes = 65

@@ -13,12 +13,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
@@ -49,21 +53,29 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fodmapbulk.app.data.local.WorkoutSessionEntity
 import com.fodmapbulk.app.data.local.WorkoutSetEntity
+import com.fodmapbulk.app.data.local.WorkoutTemplateEntity
+import com.fodmapbulk.app.data.local.WorkoutTemplateExerciseEntity
+import com.fodmapbulk.app.data.repository.PreviousPerformance
+import com.fodmapbulk.app.domain.engine.GzclpProgram
 import com.fodmapbulk.app.ui.theme.FodmapAmber
 import com.fodmapbulk.app.ui.theme.FodmapGreen
 import com.fodmapbulk.app.ui.theme.FodmapRed
 
 @Composable
 fun WorkoutScreen(
+    onBack: () -> Unit = {},
     viewModel: WorkoutViewModel = viewModel(factory = WorkoutViewModel.Factory())
 ) {
     val state by viewModel.uiState.collectAsState()
+    val templates by viewModel.templates.collectAsState()
     val sessions by viewModel.sessions.collectAsState()
     val allSets by viewModel.allSets.collectAsState()
     val leftWristPain by viewModel.leftWristPain.collectAsState()
 
     val draftTonnageKg = state.draftSets.sumOf { it.volumeKg().toDouble() }.toFloat()
+    val titleById = templates.associate { it.id to it.title }
 
     LazyColumn(
         modifier = Modifier
@@ -74,8 +86,11 @@ fun WorkoutScreen(
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
                 Icon(Icons.Default.FitnessCenter, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Column {
                     Text(
@@ -84,7 +99,7 @@ fun WorkoutScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Wrist-safe progression & tonnage tracker (kg/lbs auto-conversion)",
+                        text = "A1 / B1 / A2 / B2 · editable templates, auto progression, PR tracking",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -92,7 +107,6 @@ fun WorkoutScreen(
             }
         }
 
-        // Joint Safety Guardrail Banner when left wrist pain > 0
         if (leftWristPain > 0) {
             item {
                 Surface(
@@ -118,6 +132,37 @@ fun WorkoutScreen(
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Next workout suggestion
+        item {
+            Surface(
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Next GZCLP workout",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${state.nextTemplateId} · ${titleById[state.nextTemplateId] ?: state.nextTemplateId}",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    TextButton(onClick = { viewModel.selectTemplate(state.nextTemplateId) }) {
+                        Text("Load")
                     }
                 }
             }
@@ -149,14 +194,14 @@ fun WorkoutScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        OutlinedButton(onClick = { viewModel.startRestTimer(90) }, modifier = Modifier.weight(1f)) {
-                            Text("90s", fontSize = 11.sp)
+                        OutlinedButton(onClick = { viewModel.startRestTimer(180) }, modifier = Modifier.weight(1f)) {
+                            Text("T1 3m", fontSize = 11.sp)
                         }
                         OutlinedButton(onClick = { viewModel.startRestTimer(120) }, modifier = Modifier.weight(1f)) {
-                            Text("2m", fontSize = 11.sp)
+                            Text("T2 2m", fontSize = 11.sp)
                         }
-                        OutlinedButton(onClick = { viewModel.startRestTimer(180) }, modifier = Modifier.weight(1f)) {
-                            Text("3m", fontSize = 11.sp)
+                        OutlinedButton(onClick = { viewModel.startRestTimer(90) }, modifier = Modifier.weight(1f)) {
+                            Text("T3 90s", fontSize = 11.sp)
                         }
                         OutlinedButton(onClick = viewModel::stopRestTimer, modifier = Modifier.weight(1f)) {
                             Text("Reset", fontSize = 11.sp)
@@ -166,24 +211,39 @@ fun WorkoutScreen(
             }
         }
 
-        // Template Quick-Load
+        // Template selector
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = state.activeTemplateName.contains("Deadlift"),
-                    onClick = { viewModel.loadTemplate(true) },
-                    label = { Text("Deadlift / OHP Day", fontSize = 11.sp) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = state.activeTemplateName.contains("Squat"),
-                    onClick = { viewModel.loadTemplate(false) },
-                    label = { Text("Squat / Bench Day", fontSize = 11.sp) },
-                    modifier = Modifier.weight(1f)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Template", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = viewModel::openTemplateEditor) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Edit template", fontSize = 12.sp)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val shown = if (templates.isEmpty()) {
+                        GzclpProgram.ROTATION.map { WorkoutTemplateEntity(it, it, GzclpProgram.ROTATION.indexOf(it)) }
+                    } else {
+                        templates
+                    }
+                    shown.forEach { template ->
+                        FilterChip(
+                            selected = state.activeTemplateId == template.id,
+                            onClick = { viewModel.selectTemplate(template.id) },
+                            label = { Text(template.id, fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
@@ -205,21 +265,20 @@ fun WorkoutScreen(
             }
         }
 
-        // Active Draft Session Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = state.activeTemplateName,
+                        text = state.activeTemplateTitle.ifBlank { "Loading…" },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Session Tonnage: ${draftTonnageKg.toInt()} kg",
+                        text = "Session tonnage: ${draftTonnageKg.toInt()} kg",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
@@ -228,7 +287,7 @@ fun WorkoutScreen(
                 OutlinedButton(onClick = viewModel::openAddSetDialog) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add Exercise", fontSize = 11.sp)
+                    Text("Exercise", fontSize = 11.sp)
                 }
             }
         }
@@ -236,7 +295,9 @@ fun WorkoutScreen(
         itemsIndexed(state.draftSets) { index, set ->
             DraftSetCard(
                 set = set,
+                previous = state.previous[set.exerciseName],
                 onWeightChange = { w, u -> viewModel.updateDraftSetWeight(index, w, u) },
+                onSchemeChange = { s, r, a -> viewModel.updateDraftSetScheme(index, s, r, a) },
                 onAmrapChange = { a -> viewModel.updateDraftSetAmrap(index, a) },
                 onToggleClean = { viewModel.toggleDraftSetClean(index) },
                 onDelete = { viewModel.removeDraftSet(index) }
@@ -247,7 +308,7 @@ fun WorkoutScreen(
             OutlinedTextField(
                 value = state.sessionNotes,
                 onValueChange = viewModel::updateSessionNotes,
-                label = { Text("Session Notes (straps used, energy, joint feel)") },
+                label = { Text("Session notes (straps, energy, joint feel)") },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -258,15 +319,54 @@ fun WorkoutScreen(
             ) {
                 Icon(Icons.Default.CheckCircle, contentDescription = null)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Save Workout Session (${draftTonnageKg.toInt()} kg)")
+                Text("Save Session (${draftTonnageKg.toInt()} kg)")
             }
         }
 
-        // Session History
+        // Personal records
+        if (state.prs.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Personal Records", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.prs.take(8).forEach { pr ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "[${pr.tier}] ${pr.exerciseName}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Best ${"%.1f".format(pr.bestWeightKg)} kg · AMRAP ${pr.bestAmrapReps} · ${pr.date}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = "e1RM ${pr.estimated1RmKg.toInt()} kg",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Recent Sessions (${sessions.size})",
+                text = "History (${sessions.size})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -274,40 +374,12 @@ fun WorkoutScreen(
 
         items(sessions, key = { it.id }) { session ->
             val sessionSets = allSets.filter { it.sessionId == session.id }
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(session.templateName, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = "${session.date} • Tonnage: ${session.totalTonnageKg.toInt()} kg",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        IconButton(onClick = { viewModel.deleteSession(session) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete Session", tint = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    sessionSets.forEach { s ->
-                        Text(
-                            text = "[${s.tier}] ${s.exerciseName}: ${s.sets}x${s.reps}${if (s.amrapReps != null) "(${s.amrapReps})" else ""} @ ${s.weightValue} ${s.weightUnit} (${s.volumeKg().toInt()} kg)",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        s.progressionHint?.let { hint ->
-                            Text(
-                                text = "  ↳ $hint",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = FodmapGreen
-                            )
-                        }
-                    }
-                }
-            }
+            SessionCard(
+                session = session,
+                sets = sessionSets,
+                title = titleById[session.templateName] ?: session.templateName,
+                onDelete = { viewModel.deleteSession(session.id) }
+            )
         }
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
@@ -319,18 +391,35 @@ fun WorkoutScreen(
             onAdd = viewModel::addCustomDraftSet
         )
     }
+
+    if (state.showTemplateEditor) {
+        TemplateEditorDialog(
+            title = state.templateTitleDraft,
+            exercises = state.templateExercises,
+            onTitleChange = viewModel::updateTemplateTitle,
+            onSaveTitle = viewModel::saveTemplateTitle,
+            onAddExercise = viewModel::addTemplateExercise,
+            onDeleteExercise = viewModel::deleteTemplateExercise,
+            onDismiss = viewModel::closeTemplateEditor
+        )
+    }
 }
 
 @Composable
 private fun DraftSetCard(
     set: WorkoutSetEntity,
+    previous: PreviousPerformance?,
     onWeightChange: (Float, String) -> Unit,
+    onSchemeChange: (Int, Int, Int?) -> Unit,
     onAmrapChange: (Int?) -> Unit,
     onToggleClean: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var weightText by remember(set.weightValue) { mutableStateOf(set.weightValue.toString()) }
+    var weightText by remember(set.weightValue) { mutableStateOf(trimNumber(set.weightValue)) }
+    var setsText by remember(set.sets) { mutableStateOf(set.sets.toString()) }
+    var repsText by remember(set.reps) { mutableStateOf(set.reps.toString()) }
     var amrapText by remember(set.amrapReps) { mutableStateOf(set.amrapReps?.toString().orEmpty()) }
+    val showAmrap = set.tier == GzclpProgram.T1 || set.tier == GzclpProgram.T3
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -349,14 +438,24 @@ private fun DraftSetCard(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "Scheme: ${set.sets}x${set.reps} • Volume: ${set.volumeKg().toInt()} kg",
+                        text = "Stage ${set.stage + 1} · ${GzclpProgram.schemeFor(set.tier, set.stage).label} · ${set.volumeKg().toInt()} kg volume",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error)
+                    Icon(Icons.Default.Delete, contentDescription = "Remove from session", tint = MaterialTheme.colorScheme.error)
                 }
+            }
+
+            if (previous != null) {
+                Text(
+                    text = "Last ${previous.date}: ${previous.schemeLabel} @ ${trimNumber(previous.weightValue)} ${previous.weightUnit}" +
+                        (previous.amrapReps?.let { " · AMRAP $it" } ?: "") +
+                        if (previous.completedCleanly) "" else " · missed",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (previous.completedCleanly) MaterialTheme.colorScheme.primary else FodmapAmber
+                )
             }
 
             Row(
@@ -365,9 +464,33 @@ private fun DraftSetCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
+                    value = setsText,
+                    onValueChange = {
+                        setsText = it.filter(Char::isDigit).take(2)
+                        val s = setsText.toIntOrNull() ?: set.sets
+                        onSchemeChange(s, repsText.toIntOrNull() ?: set.reps, amrapText.toIntOrNull())
+                    },
+                    label = { Text("Sets") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(0.7f),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = repsText,
+                    onValueChange = {
+                        repsText = it.filter(Char::isDigit).take(2)
+                        val r = repsText.toIntOrNull() ?: set.reps
+                        onSchemeChange(setsText.toIntOrNull() ?: set.sets, r, amrapText.toIntOrNull())
+                    },
+                    label = { Text("Reps") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(0.7f),
+                    singleLine = true
+                )
+                OutlinedTextField(
                     value = weightText,
                     onValueChange = {
-                        weightText = it
+                        weightText = it.filter { ch -> ch.isDigit() || ch == '.' }
                         it.toFloatOrNull()?.let { w -> onWeightChange(w, set.weightUnit) }
                     },
                     label = { Text("Load (${set.weightUnit})") },
@@ -383,15 +506,18 @@ private fun DraftSetCard(
                     },
                     label = { Text(set.weightUnit) }
                 )
+            }
+
+            if (showAmrap) {
                 OutlinedTextField(
                     value = amrapText,
                     onValueChange = {
-                        amrapText = it
-                        onAmrapChange(it.toIntOrNull())
+                        amrapText = it.filter(Char::isDigit).take(2)
+                        onAmrapChange(amrapText.toIntOrNull())
                     },
-                    label = { Text("AMRAP") },
+                    label = { Text("Actual reps on the last set (AMRAP)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(0.8f),
+                    modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
             }
@@ -407,10 +533,7 @@ private fun DraftSetCard(
                     color = if (set.completedCleanly) FodmapGreen else FodmapRed,
                     fontWeight = FontWeight.Bold
                 )
-                Switch(
-                    checked = set.completedCleanly,
-                    onCheckedChange = { onToggleClean() }
-                )
+                Switch(checked = set.completedCleanly, onCheckedChange = { onToggleClean() })
             }
 
             set.progressionHint?.let { hint ->
@@ -422,6 +545,190 @@ private fun DraftSetCard(
             }
         }
     }
+}
+
+@Composable
+private fun SessionCard(
+    session: WorkoutSessionEntity,
+    sets: List<WorkoutSetEntity>,
+    title: String,
+    onDelete: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "${session.date} • ${session.totalTonnageKg.toInt()} kg tonnage · ${sets.size} lifts",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete session", tint = MaterialTheme.colorScheme.error)
+                }
+            }
+            session.notes?.takeIf { it.isNotBlank() }?.let { notes ->
+                Text(notes, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            sets.forEach { set ->
+                Text(
+                    text = "[${set.tier}] ${set.exerciseName}: ${set.sets}x${set.reps}" +
+                        (set.amrapReps?.let { " (AMRAP $it)" } ?: "") +
+                        " @ ${trimNumber(set.weightValue)} ${set.weightUnit}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TemplateEditorDialog(
+    title: String,
+    exercises: List<WorkoutTemplateExerciseEntity>,
+    onTitleChange: (String) -> Unit,
+    onSaveTitle: () -> Unit,
+    onAddExercise: (String, String, Int, Int, Int?, Float, String) -> Unit,
+    onDeleteExercise: (WorkoutTemplateExerciseEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var tier by remember { mutableStateOf("T3") }
+    var setsText by remember { mutableStateOf("3") }
+    var repsText by remember { mutableStateOf("15") }
+    var amrapText by remember { mutableStateOf("25") }
+    var weightText by remember { mutableStateOf("40") }
+    var unit by remember { mutableStateOf("kg") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit GZCLP Template", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = onTitleChange,
+                        label = { Text("Template title") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    Button(onClick = onSaveTitle) { Text("Rename") }
+                }
+
+                Text("Exercises (${exercises.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                exercises.forEach { exercise ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "[${exercise.tier}] ${exercise.exerciseName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${exercise.sets}x${exercise.reps} @ ${trimNumber(exercise.weightValue)} ${exercise.weightUnit}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { onDeleteExercise(exercise) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete exercise", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+
+                Text("Add exercise", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Exercise name") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("T1", "T2", "T3").forEach { option ->
+                        FilterChip(
+                            selected = tier == option,
+                            onClick = { tier = option },
+                            label = { Text(option) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = setsText,
+                        onValueChange = { setsText = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Sets") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = repsText,
+                        onValueChange = { repsText = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Reps") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = amrapText,
+                        onValueChange = { amrapText = it.filter(Char::isDigit).take(2) },
+                        label = { Text("AMRAP") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = weightText,
+                        onValueChange = { weightText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Starting load") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    FilterChip(
+                        selected = unit == "kg",
+                        onClick = { unit = if (unit == "kg") "lbs" else "kg" },
+                        label = { Text(unit) }
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        onAddExercise(
+                            name,
+                            tier,
+                            setsText.toIntOrNull() ?: 3,
+                            repsText.toIntOrNull() ?: 10,
+                            amrapText.toIntOrNull(),
+                            weightText.toFloatOrNull() ?: 20f,
+                            unit
+                        )
+                        name = ""
+                    },
+                    enabled = name.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Add to template")
+                }
+            }
+        },
+        confirmButton = { Button(onClick = onDismiss) { Text("Done") } }
+    )
 }
 
 @Composable
@@ -439,13 +746,13 @@ private fun AddExerciseDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add GZCLP Exercise", fontWeight = FontWeight.Bold) },
+        title = { Text("Add Exercise to Session", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Exercise Name") },
+                    label = { Text("Exercise name") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -514,12 +821,11 @@ private fun AddExerciseDialog(
                     }
                 },
                 enabled = name.isNotBlank()
-            ) {
-                Text("Add")
-            }
+            ) { Text("Add") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
+
+private fun trimNumber(value: Float): String =
+    if (value == value.toInt().toFloat()) value.toInt().toString() else "%.1f".format(value)

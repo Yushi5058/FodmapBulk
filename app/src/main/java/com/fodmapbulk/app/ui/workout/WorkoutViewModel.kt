@@ -6,9 +6,14 @@ import androidx.lifecycle.viewModelScope
 import com.fodmapbulk.app.FodmapBulkApp
 import com.fodmapbulk.app.data.local.DailyMetricsDao
 import com.fodmapbulk.app.data.local.WorkoutDao
-import com.fodmapbulk.app.data.local.WorkoutSessionEntity
 import com.fodmapbulk.app.data.local.WorkoutSetEntity
-import com.fodmapbulk.app.domain.engine.GzclpProgressionEngine
+import com.fodmapbulk.app.data.local.WorkoutTemplateDao
+import com.fodmapbulk.app.data.local.WorkoutTemplateEntity
+import com.fodmapbulk.app.data.local.WorkoutTemplateExerciseEntity
+import com.fodmapbulk.app.data.repository.ExercisePr
+import com.fodmapbulk.app.data.repository.PreviousPerformance
+import com.fodmapbulk.app.data.repository.WorkoutRepository
+import com.fodmapbulk.app.domain.engine.GzclpProgram
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,32 +24,42 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 data class WorkoutUiState(
-    val activeTemplateName: String = "Deadlift / OHP Day (Wrist-Safe GZCLP)",
-    val draftSets: List<WorkoutSetEntity> = GzclpProgressionEngine.deadliftOhpTemplate(),
+    val activeTemplateId: String? = null,
+    val activeTemplateTitle: String = "",
+    val draftSets: List<WorkoutSetEntity> = emptyList(),
     val sessionNotes: String = "",
     val restSecondsRemaining: Int = 0,
     val restTimerRunning: Boolean = false,
     val statusMessage: String? = null,
-    val showAddSetDialog: Boolean = false
+    val showAddSetDialog: Boolean = false,
+    val showTemplateEditor: Boolean = false,
+    val templateTitleDraft: String = "",
+    val templateExercises: List<WorkoutTemplateExerciseEntity> = emptyList(),
+    val previous: Map<String, PreviousPerformance> = emptyMap(),
+    val prs: List<ExercisePr> = emptyList(),
+    val nextTemplateId: String = "A1",
+    val isLoading: Boolean = true
 )
 
 class WorkoutViewModel(
     private val workoutDao: WorkoutDao,
-    dailyMetricsDao: DailyMetricsDao
+    dailyMetricsDao: DailyMetricsDao,
+    private val templateDao: WorkoutTemplateDao,
+    private val repository: WorkoutRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(WorkoutUiState())
     val uiState: StateFlow<WorkoutUiState> = _uiState.asStateFlow()
 
-    val sessions: StateFlow<List<WorkoutSessionEntity>> = workoutDao.observeSessions()
+    val templates: StateFlow<List<WorkoutTemplateEntity>> = templateDao.observeTemplates()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val allSets: StateFlow<List<WorkoutSetEntity>> = workoutDao.observeAllSets()
+    val sessions = workoutDao.observeSessions()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allSets = workoutDao.observeAllSets()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val leftWristPain: StateFlow<Int> = dailyMetricsDao.observeLatest()
@@ -53,63 +68,88 @@ class WorkoutViewModel(
 
     private var timerJob: Job? = null
 
-    fun loadTemplate(isDeadliftDay: Boolean) {
-        val name = if (isDeadliftDay) {
-            "Deadlift / OHP Day (Wrist-Safe GZCLP)"
-        } else {
-            "Squat / Bench Day (Wrist-Safe GZCLP)"
+    init {
+        viewModelScope.launch {
+            repository.ensureDefaultTemplates()
+            val next = repository.nextTemplateId()
+            selectTemplateInternal(next)
+            refreshReferences()
+            _uiState.update { it.copy(isLoading = false) }
         }
-        val sets = if (isDeadliftDay) {
-            GzclpProgressionEngine.deadliftOhpTemplate()
-        } else {
-            GzclpProgressionEngine.squatBenchTemplate()
-        }
+    }
+
+    fun selectTemplate(templateId: String) {
+        viewModelScope.launch { selectTemplateInternal(templateId) }
+    }
+
+    private suspend fun selectTemplateInternal(templateId: String) {
+        val template = repository.getTemplate(templateId)
+        val draft = repository.buildDraft(templateId)
         _uiState.update {
             it.copy(
-                activeTemplateName = name,
-                draftSets = sets,
-                statusMessage = "Loaded template: $name"
+                activeTemplateId = templateId,
+                activeTemplateTitle = template?.title ?: templateId,
+                draftSets = draft,
+                statusMessage = if (template != null) "Loaded ${template.title}" else null
             )
         }
     }
 
+    private suspend fun refreshReferences() {
+        val previous = repository.previousPerformances()
+        val prs = repository.computePrs()
+        val next = repository.nextTemplateId()
+        _uiState.update { it.copy(previous = previous, prs = prs, nextTemplateId = next) }
+    }
+
     fun updateDraftSetWeight(index: Int, newWeight: Float, unit: String) {
-        _uiState.update { state ->
-            val updated = state.draftSets.mapIndexed { idx, s ->
-                if (idx == index) {
-                    val temp = s.copy(weightValue = newWeight, weightUnit = unit)
-                    val advice = GzclpProgressionEngine.evaluateSet(temp)
-                    temp.copy(progressionHint = advice.message)
-                } else s
-            }
-            state.copy(draftSets = updated)
+        updateDraftSet(index) { set ->
+            val temp = set.copy(weightValue = newWeight, weightUnit = unit)
+            temp.copy(progressionHint = previewHint(temp))
+        }
+    }
+
+    fun updateDraftSetScheme(index: Int, sets: Int, reps: Int, amrap: Int?) {
+        updateDraftSet(index) { set ->
+            val temp = set.copy(sets = sets, reps = reps, amrapReps = amrap)
+            temp.copy(progressionHint = previewHint(temp))
         }
     }
 
     fun toggleDraftSetClean(index: Int) {
-        _uiState.update { state ->
-            val updated = state.draftSets.mapIndexed { idx, s ->
-                if (idx == index) {
-                    val temp = s.copy(completedCleanly = !s.completedCleanly)
-                    val advice = GzclpProgressionEngine.evaluateSet(temp)
-                    temp.copy(progressionHint = advice.message)
-                } else s
-            }
-            state.copy(draftSets = updated)
+        updateDraftSet(index) { set ->
+            val temp = set.copy(completedCleanly = !set.completedCleanly)
+            temp.copy(progressionHint = previewHint(temp))
         }
     }
 
     fun updateDraftSetAmrap(index: Int, amrap: Int?) {
-        _uiState.update { state ->
-            val updated = state.draftSets.mapIndexed { idx, s ->
-                if (idx == index) {
-                    val temp = s.copy(amrapReps = amrap)
-                    val advice = GzclpProgressionEngine.evaluateSet(temp)
-                    temp.copy(progressionHint = advice.message)
-                } else s
-            }
-            state.copy(draftSets = updated)
+        updateDraftSet(index) { set ->
+            val temp = set.copy(amrapReps = amrap)
+            temp.copy(progressionHint = previewHint(temp))
         }
+    }
+
+    private fun updateDraftSet(index: Int, transform: (WorkoutSetEntity) -> WorkoutSetEntity) {
+        _uiState.update { state ->
+            state.copy(
+                draftSets = state.draftSets.mapIndexed { idx, set ->
+                    if (idx == index) transform(set) else set
+                }
+            )
+        }
+    }
+
+    private fun previewHint(set: WorkoutSetEntity): String {
+        val step = GzclpProgram.nextStep(
+            tier = set.tier,
+            stage = set.stage,
+            weightValue = set.weightValue,
+            weightUnit = set.weightUnit,
+            completedCleanly = set.completedCleanly,
+            amrapReps = set.amrapReps
+        )
+        return step.message
     }
 
     fun removeDraftSet(index: Int) {
@@ -135,7 +175,7 @@ class WorkoutViewModel(
         val base = WorkoutSetEntity(
             sessionId = 0,
             exerciseName = exerciseName.trim(),
-            tier = tier,
+            tier = tier.uppercase(),
             sets = sets,
             reps = reps,
             amrapReps = amrapReps,
@@ -143,13 +183,12 @@ class WorkoutViewModel(
             weightUnit = weightUnit,
             rpe = rpe,
             completedCleanly = completedCleanly,
-            orderIndex = _uiState.value.draftSets.size
+            orderIndex = _uiState.value.draftSets.size,
+            stage = 0
         )
-        val advice = GzclpProgressionEngine.evaluateSet(base)
-        val withHint = base.copy(progressionHint = advice.message)
         _uiState.update {
             it.copy(
-                draftSets = it.draftSets + withHint,
+                draftSets = it.draftSets + base.copy(progressionHint = previewHint(base)),
                 showAddSetDialog = false
             )
         }
@@ -161,36 +200,31 @@ class WorkoutViewModel(
 
     fun saveSession() {
         val state = _uiState.value
+        val templateId = state.activeTemplateId ?: return
         if (state.draftSets.isEmpty()) return
         viewModelScope.launch {
-            val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-            val tonnage = state.draftSets.sumOf { it.volumeKg().toDouble() }.toFloat()
-            val sessionId = workoutDao.insertSession(
-                WorkoutSessionEntity(
-                    date = today,
-                    templateName = state.activeTemplateName,
-                    notes = state.sessionNotes.trim().ifBlank { null },
-                    totalTonnageKg = tonnage,
-                    durationMinutes = 60
-                )
+            repository.saveSession(
+                templateId = templateId,
+                templateTitle = state.activeTemplateTitle,
+                notes = state.sessionNotes,
+                sets = state.draftSets
             )
-            workoutDao.insertSets(
-                state.draftSets.mapIndexed { idx, s ->
-                    s.copy(id = 0, sessionId = sessionId, orderIndex = idx)
-                }
-            )
+            refreshReferences()
+            val next = repository.nextTemplateId()
+            selectTemplateInternal(next)
             _uiState.update {
                 it.copy(
                     sessionNotes = "",
-                    statusMessage = "✓ Saved session (${tonnage.toInt()} kg total tonnage)!"
+                    statusMessage = "✓ Saved ${state.activeTemplateTitle}. Next up: $next."
                 )
             }
         }
     }
 
-    fun deleteSession(session: WorkoutSessionEntity) {
+    fun deleteSession(sessionId: Long) {
         viewModelScope.launch {
-            workoutDao.deleteSession(session)
+            workoutDao.getSessionById(sessionId)?.let { workoutDao.deleteSession(it) }
+            refreshReferences()
         }
     }
 
@@ -213,14 +247,106 @@ class WorkoutViewModel(
         _uiState.update { it.copy(restSecondsRemaining = 0, restTimerRunning = false) }
     }
 
+    // ---- Template editing -----------------------------------------------------------
+
+    fun openTemplateEditor() {
+        val templateId = _uiState.value.activeTemplateId ?: return
+        viewModelScope.launch {
+            val template = repository.getTemplate(templateId)
+            val exercises = repository.getTemplateExercises(templateId)
+            _uiState.update {
+                it.copy(
+                    showTemplateEditor = true,
+                    templateTitleDraft = template?.title ?: templateId,
+                    templateExercises = exercises
+                )
+            }
+        }
+    }
+
+    fun closeTemplateEditor() = _uiState.update { it.copy(showTemplateEditor = false) }
+
+    fun updateTemplateTitle(title: String) {
+        _uiState.update { it.copy(templateTitleDraft = title) }
+    }
+
+    fun saveTemplateTitle() {
+        val state = _uiState.value
+        val templateId = state.activeTemplateId ?: return
+        val title = state.templateTitleDraft.trim().ifBlank { templateId }
+        viewModelScope.launch {
+            repository.saveTemplate(
+                WorkoutTemplateEntity(
+                    id = templateId,
+                    title = title,
+                    orderIndex = templateOrder(templateId),
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            _uiState.update {
+                it.copy(
+                    activeTemplateTitle = title,
+                    statusMessage = "✓ Renamed template to '$title'."
+                )
+            }
+        }
+    }
+
+    fun addTemplateExercise(
+        name: String,
+        tier: String,
+        sets: Int,
+        reps: Int,
+        amrap: Int?,
+        weight: Float,
+        unit: String
+    ) {
+        val state = _uiState.value
+        val templateId = state.activeTemplateId ?: return
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repository.saveTemplateExercise(
+                WorkoutTemplateExerciseEntity(
+                    templateId = templateId,
+                    exerciseName = name.trim(),
+                    tier = tier.uppercase(),
+                    sets = sets,
+                    reps = reps,
+                    amrapReps = amrap,
+                    weightValue = weight,
+                    weightUnit = unit,
+                    orderIndex = state.templateExercises.size
+                )
+            )
+            val exercises = repository.getTemplateExercises(templateId)
+            _uiState.update { it.copy(templateExercises = exercises) }
+            selectTemplateInternal(templateId)
+        }
+    }
+
+    fun deleteTemplateExercise(exercise: WorkoutTemplateExerciseEntity) {
+        val templateId = _uiState.value.activeTemplateId ?: return
+        viewModelScope.launch {
+            repository.deleteTemplateExercise(exercise.id)
+            val exercises = repository.getTemplateExercises(templateId)
+            _uiState.update { it.copy(templateExercises = exercises) }
+            selectTemplateInternal(templateId)
+        }
+    }
+
+    private fun templateOrder(id: String): Int =
+        GzclpProgram.ROTATION.indexOf(id).let { if (it < 0) 0 else it }
+
     class Factory(
         private val workoutDao: WorkoutDao = FodmapBulkApp.container.workoutDao,
-        private val dailyMetricsDao: DailyMetricsDao = FodmapBulkApp.container.dailyMetricsDao
+        private val dailyMetricsDao: DailyMetricsDao = FodmapBulkApp.container.dailyMetricsDao,
+        private val templateDao: WorkoutTemplateDao = FodmapBulkApp.container.workoutTemplateDao,
+        private val repository: WorkoutRepository = FodmapBulkApp.container.workoutRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(WorkoutViewModel::class.java)) {
-                return WorkoutViewModel(workoutDao, dailyMetricsDao) as T
+                return WorkoutViewModel(workoutDao, dailyMetricsDao, templateDao, repository) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
