@@ -23,5 +23,10 @@ data class LocalProductEntity(
     val sodiumPer100g: Float? = null,
     val fodmapStatusTag: String = "PHASE_1_GREEN",
     val notes: String? = null,
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val servingGrams: Float? = null,
+    val servingLabel: String? = null,
+    val source: String = "MANUAL",
+    val isEstimated: Boolean = false,
+    val updatedAt: Long = 0L
 )

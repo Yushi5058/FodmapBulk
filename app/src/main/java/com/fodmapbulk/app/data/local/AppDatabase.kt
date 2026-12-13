@@ -31,9 +31,10 @@ import java.util.Locale
         ChallengeStateEntity::class,
         DailyMetricsEntity::class,
         WorkoutSessionEntity::class,
-        WorkoutSetEntity::class
+        WorkoutSetEntity::class,
+        FoodFavoriteEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -49,6 +50,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun challengeStateDao(): ChallengeStateDao
     abstract fun dailyMetricsDao(): DailyMetricsDao
     abstract fun workoutDao(): WorkoutDao
+    abstract fun foodFavoriteDao(): FoodFavoriteDao
 
     companion object {
         val MIGRATION_4_5 = object : Migration(4, 5) {
@@ -171,6 +173,51 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Nutrition-core schema: servings, food sources/favorites, and editable targets.
+         * Additive only so existing diary and workout rows survive the upgrade.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_products ADD COLUMN servingGrams REAL")
+                db.execSQL("ALTER TABLE local_products ADD COLUMN servingLabel TEXT")
+                db.execSQL("ALTER TABLE local_products ADD COLUMN source TEXT NOT NULL DEFAULT 'MANUAL'")
+                db.execSQL("ALTER TABLE local_products ADD COLUMN isEstimated INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE local_products ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE day_plan_meals ADD COLUMN foodSourceType TEXT")
+                db.execSQL("ALTER TABLE day_plan_meals ADD COLUMN foodSourceId TEXT")
+                db.execSQL("ALTER TABLE day_plan_meals ADD COLUMN isEstimated INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS food_favorites (
+                        sourceType TEXT NOT NULL,
+                        sourceId TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        PRIMARY KEY(sourceType, sourceId)
+                    )
+                    """.trimIndent()
+                )
+
+                // Adopt the new default macro targets for untouched legacy profiles only.
+                db.execSQL(
+                    """
+                    UPDATE user_settings
+                    SET customTargetCalories = 3000,
+                        customTargetProtein = 150,
+                        customTargetCarbs = 430,
+                        customTargetFat = 80
+                    WHERE id = 1
+                      AND customTargetCalories = 2850
+                      AND customTargetProtein = 140
+                      AND customTargetCarbs = 0
+                      AND customTargetFat = 0
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -186,7 +233,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "fodmap_bulk.db"
                     )
-                        .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+                        .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                         .addCallback(SeedDatabaseCallback(context.applicationContext))
                         .build()
                     INSTANCE = built
