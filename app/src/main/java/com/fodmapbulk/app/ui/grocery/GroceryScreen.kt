@@ -469,7 +469,7 @@ private fun ShoppingItemRow(
                 Text(
                     text = item.risk.name,
                     color = riskColor,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                 )
@@ -535,7 +535,7 @@ private fun PantryItemRow(
                 Text(
                     text = item.risk.name,
                     color = riskColor,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                 )

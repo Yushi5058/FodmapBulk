@@ -476,7 +476,7 @@ private fun FoodSafetyVerdictCardView(verdict: FoodSafetyVerdict) {
                         text = verdict.risk.name,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -591,10 +591,10 @@ private fun MacroTrackingCardView(payload: MacroTrackingPayload) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("P: ${payload.consumedProtein.toInt()}/${payload.targetProtein}g", fontSize = 10.sp)
-                Text("C: ${payload.consumedCarbs.toInt()}/${payload.targetCarbs}g", fontSize = 10.sp)
-                Text("F: ${payload.consumedFat.toInt()}/${payload.targetFat}g", fontSize = 10.sp)
-                Text("Stacking: ${"%.2f".format(payload.stackingScore)}x", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("P: ${payload.consumedProtein.toInt()}/${payload.targetProtein}g", fontSize = 11.sp)
+                Text("C: ${payload.consumedCarbs.toInt()}/${payload.targetCarbs}g", fontSize = 11.sp)
+                Text("F: ${payload.consumedFat.toInt()}/${payload.targetFat}g", fontSize = 11.sp)
+                Text("Stacking: ${"%.2f".format(payload.stackingScore)}x", fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

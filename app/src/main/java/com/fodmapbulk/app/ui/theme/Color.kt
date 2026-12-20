@@ -54,3 +54,20 @@ val OnSurfaceVariantDark = Color(0xFFBFBFBF)
 val FodmapGreen = Color(0xFF3DDC97)
 val FodmapAmber = Color(0xFFFFB74D)
 val FodmapRed = Color(0xFFFF6E6E)
+
+// Low-emphasis containers for the same risks, used behind badges and banners.
+val FodmapGreenContainer = Color(0xFF10312A)
+val OnFodmapGreenContainer = Color(0xFF9CF0CE)
+val FodmapAmberContainer = Color(0xFF3A2A12)
+val OnFodmapAmberContainer = Color(0xFFFFD9A3)
+val FodmapRedContainer = Color(0xFF3B1A1A)
+val OnFodmapRedContainer = Color(0xFFFFC2C2)
+
+// Extra neutral steps so dark surfaces can build tonal hierarchy instead of
+// stacking identical cards.
+val SurfaceDimDark = Color(0xFF0E1211)
+val SurfaceContainerLowestDark = Color(0xFF101513)
+val SurfaceContainerLowDark = Color(0xFF161B19)
+val SurfaceContainerDark = Color(0xFF1A1F1D)
+val SurfaceContainerHighDark = Color(0xFF222826)
+val SurfaceContainerHighestDark = Color(0xFF2C3330)
