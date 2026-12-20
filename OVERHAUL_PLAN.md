@@ -225,7 +225,14 @@ Each branch starts from an up-to-date `main`, contains one focused change, runs 
 - Document GZCLP templates and FODMAP reintroduction workflow.
 - Document Room schema version and migrations.
 
-## 4. Verification standard
+## 4. Reported backlog
+
+Hands-on issues and planned reworks (plan engine, shopping/pantry workflow,
+workout, budget, progress, navigation, on-device coach) live in
+[`docs/BACKLOG.md`](docs/BACKLOG.md) with stable IDs (`B-01` … `B-26`), priority,
+current-code references, delivery order, and acceptance criteria.
+
+## 5. Verification standard
 
 Every implementation branch must pass:
 
@@ -242,7 +249,7 @@ Additional checks:
 - Room migrations preserve existing rows.
 - Offline states are tested by disabling network/config in unit tests where possible.
 
-## 5. Risks and decisions to confirm during implementation
+## 6. Risks and decisions to confirm during implementation
 
 - **Six-tab limit:** Dashboard, Diary, Workout, Kitchen, Progress, and Profile all need visibility. Scanner and Coach move behind actions. This is a deliberate navigation change.
 - **Legacy duplication:** `day_plan_meals` and `meal_logs` currently mirror each other. The diary should use one source of truth while keeping compatibility until migration is complete.
