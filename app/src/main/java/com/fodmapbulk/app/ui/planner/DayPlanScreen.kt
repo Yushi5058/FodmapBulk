@@ -86,6 +86,9 @@ import com.fodmapbulk.app.domain.engine.DiarySlot
 import com.fodmapbulk.app.domain.engine.NutritionMath
 import com.fodmapbulk.app.domain.model.FodmapRisk
 import com.fodmapbulk.app.ui.theme.FodmapAmber
+import com.fodmapbulk.app.ui.theme.MacroCarbs
+import com.fodmapbulk.app.ui.theme.MacroFat
+import com.fodmapbulk.app.ui.theme.MacroProtein
 import com.fodmapbulk.app.ui.theme.FodmapGreen
 import com.fodmapbulk.app.ui.theme.FodmapRed
 
@@ -395,7 +398,7 @@ private fun TrackerAndMealsContent(
                             current = totalProtein,
                             target = targetProtein,
                             unit = "g",
-                            color = if (totalProtein >= targetProtein) FodmapGreen else Color(0xFF2196F3),
+                            color = if (totalProtein >= targetProtein) FodmapGreen else MacroProtein,
                             modifier = Modifier.weight(1f)
                         )
                         MacroProgressBar(
@@ -403,7 +406,7 @@ private fun TrackerAndMealsContent(
                             current = totalCarbs,
                             target = targetCarbs,
                             unit = "g",
-                            color = Color(0xFFFF9800),
+                            color = MacroCarbs,
                             modifier = Modifier.weight(1f)
                         )
                         MacroProgressBar(
@@ -411,7 +414,7 @@ private fun TrackerAndMealsContent(
                             current = totalFat,
                             target = targetFat,
                             unit = "g",
-                            color = Color(0xFF4CAF50),
+                            color = MacroFat,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1037,7 +1040,7 @@ private fun FodmapGuardrailsCard(guardrailSummary: GuardrailSummary) {
                         Text(
                             text = "Cap Warning",
                             color = FodmapAmber,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
@@ -1499,7 +1502,7 @@ private fun AddMealDialog(
                                 },
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
                             ) {
-                                Text(f.name.take(15), fontSize = 10.sp)
+                                Text(f.name.take(15), fontSize = 11.sp)
                             }
                         }
                     }

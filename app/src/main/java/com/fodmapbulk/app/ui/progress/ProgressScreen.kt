@@ -62,6 +62,7 @@ import com.fodmapbulk.app.domain.engine.ProgressPeriod
 import com.fodmapbulk.app.domain.engine.ReintroProgram
 import com.fodmapbulk.app.domain.engine.ReintroVerdict
 import com.fodmapbulk.app.ui.theme.FodmapAmber
+import com.fodmapbulk.app.ui.theme.Spacing
 import com.fodmapbulk.app.ui.theme.FodmapGreen
 import com.fodmapbulk.app.ui.theme.FodmapRed
 import java.text.SimpleDateFormat
@@ -421,11 +422,12 @@ private fun MetricTile(
     modifier: Modifier = Modifier,
     highlight: Color? = null
 ) {
-    Card(
+    Surface(
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.padding(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
@@ -611,7 +613,7 @@ private fun NewReintroTrialDialog(
                         FilterChip(
                             selected = group == option,
                             onClick = { group = option },
-                            label = { Text(option, fontSize = 10.sp) }
+                            label = { Text(option, fontSize = 11.sp) }
                         )
                     }
                 }
@@ -797,7 +799,7 @@ private fun MorningCheckInCard(
             if (savedBanner) {
                 Text(
                     text = "✓ Morning check-in saved!",
-                    color = Color(0xFF2E7D32),
+                    color = FodmapGreen,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )

@@ -7,6 +7,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
@@ -29,7 +30,20 @@ private val DarkColorScheme = darkColorScheme(
     surfaceVariant = SurfaceVariantDark,
     onSurfaceVariant = OnSurfaceVariantDark,
     outline = SecondaryDark,
-    outlineVariant = SecondaryContainerDark
+    outlineVariant = SecondaryContainerDark,
+    error = FodmapRed,
+    onError = Color(0xFF3A0A0A),
+    errorContainer = FodmapRedContainer,
+    onErrorContainer = OnFodmapRedContainer,
+    surfaceDim = SurfaceDimDark,
+    surfaceContainerLowest = SurfaceContainerLowestDark,
+    surfaceContainerLow = SurfaceContainerLowDark,
+    surfaceContainer = SurfaceContainerDark,
+    surfaceContainerHigh = SurfaceContainerHighDark,
+    surfaceContainerHighest = SurfaceContainerHighestDark,
+    inverseSurface = OnSurfaceDark,
+    inverseOnSurface = SurfaceDark,
+    scrim = Color(0xFF000000)
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -52,7 +66,12 @@ private val LightColorScheme = lightColorScheme(
     surfaceVariant = SurfaceVariantLight,
     onSurfaceVariant = OnSurfaceVariantLight,
     outline = SecondaryLight,
-    outlineVariant = SecondaryContainerLight
+    outlineVariant = SecondaryContainerLight,
+    error = Color(0xFFB3261E),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B),
+    scrim = Color(0xFF000000)
 )
 
 @Composable
@@ -73,6 +92,7 @@ fun FodmapBulkTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,
+        shapes = FodmapShapes,
         content = content
     )
 }

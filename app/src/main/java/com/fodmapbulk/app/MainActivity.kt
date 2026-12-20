@@ -2,6 +2,7 @@ package com.fodmapbulk.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -59,6 +60,7 @@ import com.fodmapbulk.app.ui.theme.FodmapGreen
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent {
             FodmapBulkTheme {
                 FodmapBulkAppContent()
@@ -71,13 +73,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FodmapBulkAppContent() {
     val navController = rememberNavController()
+    // Material 3 allows 3-5 bottom destinations; Profile lives in the app bar.
     val bottomNavItems = listOf(
         Screen.Chat,
         Screen.DayPlan,
         Screen.Grocery,
         Screen.Scanner,
-        Screen.Progress,
-        Screen.Settings
+        Screen.Progress
     )
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -125,6 +127,19 @@ private fun FodmapBulkAppContent() {
                         Icon(
                             imageVector = Icons.Default.AttachMoney,
                             contentDescription = "Budget",
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    IconButton(onClick = {
+                        navController.navigate(Screen.Settings.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = "Profile",
                             modifier = Modifier.size(19.dp)
                         )
                     }
