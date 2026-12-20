@@ -35,9 +35,10 @@ import java.util.Locale
         FoodFavoriteEntity::class,
         WorkoutTemplateEntity::class,
         WorkoutTemplateExerciseEntity::class,
-        WorkoutProgressEntity::class
+        WorkoutProgressEntity::class,
+        ReintroTrialEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -55,6 +56,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun workoutDao(): WorkoutDao
     abstract fun workoutTemplateDao(): WorkoutTemplateDao
     abstract fun workoutProgressDao(): WorkoutProgressDao
+    abstract fun reintroTrialDao(): ReintroTrialDao
     abstract fun foodFavoriteDao(): FoodFavoriteDao
 
     companion object {
@@ -279,6 +281,32 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** FODMAP reintroduction trials (trigger, three escalating doses, three scores). */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS reintro_trials (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        triggerName TEXT NOT NULL,
+                        fodmapGroup TEXT NOT NULL,
+                        startDate TEXT NOT NULL,
+                        day1DoseGrams INTEGER NOT NULL,
+                        day2DoseGrams INTEGER NOT NULL,
+                        day3DoseGrams INTEGER NOT NULL,
+                        day1Score INTEGER,
+                        day2Score INTEGER,
+                        day3Score INTEGER,
+                        verdict TEXT NOT NULL,
+                        notes TEXT,
+                        completedAt INTEGER,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -294,7 +322,13 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "fodmap_bulk.db"
                     )
-                        .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                        .addMigrations(
+                            MIGRATION_4_5,
+                            MIGRATION_5_6,
+                            MIGRATION_6_7,
+                            MIGRATION_7_8,
+                            MIGRATION_8_9
+                        )
                         .addCallback(SeedDatabaseCallback(context.applicationContext))
                         .build()
                     INSTANCE = built
