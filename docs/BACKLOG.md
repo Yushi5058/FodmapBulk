@@ -6,6 +6,20 @@ IDs are stable so branches and commits can reference them (`B-07`).
 Priority: **P1** behaviour is wrong or blocks a task · **P2** rework with clear
 user value · **P3** polish.
 
+Tracked on Codeberg (issues are the work queue; this file is the specification):
+
+| Area | Issue |
+| --- | --- |
+| A. Plan generation correctness | [#11](https://codeberg.org/yushi_61/FodmapBulk/issues/11) |
+| C. Shopping ↔ pantry ↔ plan | [#12](https://codeberg.org/yushi_61/FodmapBulk/issues/12) |
+| B + D. Pantry CRUD, live FODMAP preview, reintroduction | [#13](https://codeberg.org/yushi_61/FodmapBulk/issues/13) |
+| E. Workout | [#14](https://codeberg.org/yushi_61/FodmapBulk/issues/14) |
+| F. Budget | [#15](https://codeberg.org/yushi_61/FodmapBulk/issues/15) |
+| G. Progress | [#16](https://codeberg.org/yushi_61/FodmapBulk/issues/16) |
+| H. Database merge | [#17](https://codeberg.org/yushi_61/FodmapBulk/issues/17) |
+| I. Navigation | [#18](https://codeberg.org/yushi_61/FodmapBulk/issues/18) |
+| J. Coach / on-device AI | [#19](https://codeberg.org/yushi_61/FodmapBulk/issues/19) |
+
 ## A. Plan generation correctness
 
 - **B-01** [P1] **Pantry quantities are ignored when building a plan.** `generatePlanFromFridge()`
