@@ -12,10 +12,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,11 +30,14 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,12 +50,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fodmapbulk.app.data.local.DailyMetricsEntity
 import com.fodmapbulk.app.data.local.DailyNutritionAggregate
 import com.fodmapbulk.app.data.local.WeightEntryEntity
+import com.fodmapbulk.app.data.local.ReintroTrialEntity
+import com.fodmapbulk.app.domain.engine.MacroTotals
 import com.fodmapbulk.app.domain.engine.PeriodStats
 import com.fodmapbulk.app.domain.engine.ProgressPeriod
+import com.fodmapbulk.app.domain.engine.ReintroProgram
+import com.fodmapbulk.app.domain.engine.ReintroVerdict
+import com.fodmapbulk.app.ui.theme.FodmapAmber
+import com.fodmapbulk.app.ui.theme.FodmapGreen
+import com.fodmapbulk.app.ui.theme.FodmapRed
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -67,6 +82,11 @@ fun ProgressScreen(
     val chartTotals by viewModel.chartTotals.collectAsState()
     val rolling7DayAvgKg by viewModel.rolling7DayAvgKg.collectAsState()
     val dailyMetricsHistory by viewModel.dailyMetricsHistory.collectAsState()
+    val todayTotals by viewModel.todayTotals.collectAsState()
+    val reintroTrials by viewModel.reintroTrials.collectAsState()
+    val nextWorkout by viewModel.nextWorkout.collectAsState()
+    var showNewTrialDialog by remember { mutableStateOf(false) }
+    val todayMetrics = dailyMetricsHistory.firstOrNull { it.date == viewModel.today }
 
     LazyColumn(
         modifier = Modifier
@@ -88,6 +108,22 @@ fun ProgressScreen(
         }
 
         item {
+            TodayAtAGlanceCard(
+                totals = todayTotals,
+                targets = MacroTargetsUi(
+                    calories = target.calories,
+                    protein = target.protein,
+                    carbs = target.carbs,
+                    fat = target.fat
+                ),
+                weightKg = todayMetrics?.weightKg ?: recentWeights.lastOrNull()?.weightKg,
+                rolling7DayAvgKg = rolling7DayAvgKg,
+                gutScore = todayMetrics?.ibsScore,
+                nextWorkout = nextWorkout
+            )
+        }
+
+        item {
             WeightInputCard(onSave = viewModel::saveWeight)
         }
 
@@ -96,6 +132,50 @@ fun ProgressScreen(
                 rolling7DayAvgKg = rolling7DayAvgKg,
                 onSaveCheckIn = viewModel::saveDailyCheckIn
             )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Reintroduction Tracker",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Three rising doses of one trigger food, scored 24 h later.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = { showNewTrialDialog = true }) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("New")
+                }
+            }
+        }
+
+        if (reintroTrials.isEmpty()) {
+            item {
+                Text(
+                    text = "No trials yet. Start with one FODMAP group, for example Lactose with yogurt.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            items(reintroTrials, key = { "reintro_${it.id}" }) { trial ->
+                ReintroTrialCard(
+                    trial = trial,
+                    onLogScore = viewModel::logReintroScore,
+                    onDelete = { viewModel.deleteReintroTrial(trial) }
+                )
+            }
         }
 
         if (dailyMetricsHistory.isNotEmpty()) {
@@ -199,6 +279,382 @@ fun ProgressScreen(
             }
         }
     }
+    if (showNewTrialDialog) {
+        NewReintroTrialDialog(
+            onDismiss = { showNewTrialDialog = false },
+            onCreate = { name, group, d1, d2, d3, notes ->
+                viewModel.startReintroTrial(name, group, d1, d2, d3, notes)
+                showNewTrialDialog = false
+            }
+        )
+    }
+}
+
+data class MacroTargetsUi(
+    val calories: Float,
+    val protein: Float,
+    val carbs: Float,
+    val fat: Float
+)
+
+@Composable
+private fun TodayAtAGlanceCard(
+    totals: MacroTotals,
+    targets: MacroTargetsUi,
+    weightKg: Float?,
+    rolling7DayAvgKg: Float?,
+    gutScore: Int?,
+    nextWorkout: NextWorkout?
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Today at a glance",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricTile(
+                    label = "Calories",
+                    value = "${totals.calories.toInt()}",
+                    detail = "of ${targets.calories.toInt()} kcal",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricTile(
+                    label = "Protein",
+                    value = "${totals.protein.toInt()} g",
+                    detail = "of ${targets.protein.toInt()} g",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricTile(
+                    label = "Carbs",
+                    value = "${totals.carbs.toInt()} g",
+                    detail = "of ${targets.carbs.toInt()} g",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricTile(
+                    label = "Fat",
+                    value = "${totals.fat.toInt()} g",
+                    detail = "of ${targets.fat.toInt()} g",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            LinearProgressIndicator(
+                progress = {
+                    if (targets.calories > 0f) (totals.calories / targets.calories).coerceIn(0f, 1f) else 0f
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricTile(
+                    label = "Morning weight",
+                    value = weightKg?.let { "%.1f kg".format(it) } ?: "—",
+                    detail = rolling7DayAvgKg?.let { "7d avg %.1f kg".format(it) } ?: "no trend yet",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricTile(
+                    label = "Gut score",
+                    value = gutScore?.let { "$it / 10" } ?: "—",
+                    detail = when {
+                        gutScore == null -> "check in today"
+                        gutScore <= ReintroProgram.TOLERATED_MAX -> "calm"
+                        gutScore >= ReintroProgram.REACTION_MIN -> "flare"
+                        else -> "mild"
+                    },
+                    modifier = Modifier.weight(1f),
+                    highlight = when {
+                        gutScore == null -> null
+                        gutScore <= ReintroProgram.TOLERATED_MAX -> FodmapGreen
+                        gutScore >= ReintroProgram.REACTION_MIN -> FodmapRed
+                        else -> FodmapAmber
+                    }
+                )
+            }
+
+            nextWorkout?.let { workout ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Next workout",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${workout.templateId} · ${workout.title}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricTile(
+    label: String,
+    value: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+    highlight: Color? = null
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = highlight ?: MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReintroTrialCard(
+    trial: ReintroTrialEntity,
+    onLogScore: (Long, Int, Int?) -> Unit,
+    onDelete: () -> Unit
+) {
+    val progress = ReintroProgram.progress(trial)
+    val verdictColor = when (progress.verdict) {
+        ReintroVerdict.PASS -> FodmapGreen
+        ReintroVerdict.FAIL -> FodmapRed
+        ReintroVerdict.INCONCLUSIVE -> FodmapAmber
+        ReintroVerdict.PENDING -> MaterialTheme.colorScheme.primary
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = trial.triggerName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${trial.fodmapGroup} · started ${trial.startDate}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    color = verdictColor.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = progress.verdict.label,
+                        color = verdictColor,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete trial", tint = MaterialTheme.colorScheme.error)
+                }
+            }
+
+            progress.days.forEach { day ->
+                ReintroDayRow(
+                    day = day.day,
+                    doseGrams = day.doseGrams,
+                    score = day.score,
+                    isNext = progress.nextDay == day.day,
+                    onLogScore = { score -> onLogScore(trial.id, day.day, score) }
+                )
+            }
+
+            trial.notes?.let { notes ->
+                Text(
+                    text = notes,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReintroDayRow(
+    day: Int,
+    doseGrams: Int,
+    score: Int?,
+    isNext: Boolean,
+    onLogScore: (Int?) -> Unit
+) {
+    var scoreText by remember(score) { mutableStateOf(score?.toString().orEmpty()) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Day $day · $doseGrams g",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (isNext) FontWeight.Bold else FontWeight.Normal
+            )
+            Text(
+                text = when {
+                    score == null -> if (isNext) "Log tomorrow's score" else "Waiting for previous day"
+                    score <= ReintroProgram.TOLERATED_MAX -> "Tolerated"
+                    score >= ReintroProgram.REACTION_MIN -> "Clear reaction"
+                    else -> "Mild symptoms"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = when {
+                    score == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                    score <= ReintroProgram.TOLERATED_MAX -> FodmapGreen
+                    score >= ReintroProgram.REACTION_MIN -> FodmapRed
+                    else -> FodmapAmber
+                }
+            )
+        }
+        OutlinedTextField(
+            value = scoreText,
+            onValueChange = {
+                scoreText = it.filter(Char::isDigit).take(2)
+                onLogScore(scoreText.toIntOrNull()?.coerceIn(0, 10))
+            },
+            label = { Text("0-10") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.width(96.dp)
+        )
+    }
+}
+
+@Composable
+private fun NewReintroTrialDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String, String, Int, Int, Int, String?) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var group by remember { mutableStateOf(ReintroProgram.GROUPS.first()) }
+    var day1 by remember { mutableIntStateOf(ReintroProgram.DEFAULT_DOSES[0]) }
+    var day2 by remember { mutableIntStateOf(ReintroProgram.DEFAULT_DOSES[1]) }
+    var day3 by remember { mutableIntStateOf(ReintroProgram.DEFAULT_DOSES[2]) }
+    var notes by remember { mutableStateOf("") }
+    val error = ReintroProgram.validateDoses(day1, day2, day3) ?: if (name.isBlank()) "Name the trigger food." else null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New Reintroduction Trial") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Trigger food (e.g. Greek yogurt)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("FODMAP group", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = true,
+                        onClick = {},
+                        label = { Text(group, fontSize = 11.sp) }
+                    )
+                }
+                Text(
+                    text = "Group is set from the chips below.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ReintroProgram.GROUPS.take(4).forEach { option ->
+                        FilterChip(
+                            selected = group == option,
+                            onClick = { group = option },
+                            label = { Text(option, fontSize = 10.sp) }
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DoseField("Day 1", day1, Modifier.weight(1f)) { day1 = it; if (day2 < it) day2 = it }
+                    DoseField("Day 2", day2, Modifier.weight(1f)) { day2 = it; if (day3 < it) day3 = it }
+                    DoseField("Day 3", day3, Modifier.weight(1f)) { day3 = it }
+                }
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (optional)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = FodmapRed)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = error == null,
+                onClick = { onCreate(name, group, day1, day2, day3, notes.ifBlank { null }) }
+            ) { Text("Start") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun DoseField(label: String, value: Int, modifier: Modifier = Modifier, onChange: (Int) -> Unit) {
+    var text by remember(value) { mutableStateOf(value.toString()) }
+    OutlinedTextField(
+        value = text,
+        onValueChange = {
+            text = it.filter(Char::isDigit).take(3)
+            text.toIntOrNull()?.let(onChange)
+        },
+        label = { Text(label, fontSize = 11.sp) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        modifier = modifier
+    )
 }
 
 @Composable
